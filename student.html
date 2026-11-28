@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edulens — кабинет ученика</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="student.html"><span class="brand-mark">E</span><span>Edulens</span></a>
+      <div class="side-label">Моё обучение</div>
+      <nav class="side-nav">
+        <a class="side-link active" href="student.html"><span class="side-icon"></span>Главная</a>
+        <a class="side-link" href="lesson.html"><span class="side-icon"></span>Мои занятия</a>
+        <a class="side-link" href="homework-review.html"><span class="side-icon"></span>Задания</a>
+        <a class="side-link" href="analysis.html"><span class="side-icon"></span>Мой прогресс</a>
+        <a class="side-link" href="recording.html"><span class="side-icon"></span>Записи уроков</a>
+        <a class="side-link" href="board.html"><span class="side-icon"></span>Мои доски</a>
+      </nav>
+      <div class="side-label">Роль</div>
+      <nav class="side-nav"><a class="side-link" href="index.html"><span class="side-icon"></span>Кабинет преподавателя</a></nav>
+    </aside>
+
+    <div class="app-content">
+      <header class="topbar">
+        <label class="search"><span>⌕</span><input type="search" placeholder="Найти тему или материал"></label>
+        <div class="profile-chip"><div class="avatar violet">МК</div><div class="profile-text"><p class="small semibold">Михаил К.</p><p class="micro muted">Ученик</p></div></div>
+      </header>
+      <main class="page">
+        <header class="page-header">
+          <div class="page-header-copy"><p class="small muted">Понедельник, 1 декабря</p><h1>Привет, Михаил</h1><p class="muted">Продолжим работу над квадратными уравнениями.</p></div>
+          <a class="button" href="lesson.html">Войти в занятие</a>
+        </header>
+
+        <section class="content-grid dashboard-grid">
+          <div class="stack">
+            <article class="card welcome-card">
+              <div class="welcome-copy">
+                <span class="badge" style="width:max-content;background:rgb(255 255 255 / 12%);color:#dce5f4">Следующий урок · сегодня в 13:30</span>
+                <h2 style="font-size:1.55rem">Алгебра с Анной Петровой</h2>
+                <p style="color:#aebbd0">Тема: формула корней квадратного уравнения. Доска и материалы уже готовы.</p>
+                <div class="inline-wrap"><a class="button" href="lesson.html">Перейти в урок</a><a class="button ghost" style="color:#dce5f4" href="board.html">Посмотреть доску</a></div>
+              </div>
+            </article>
+
+            <div class="section-heading"><h2>Мои предметы</h2><a class="small text-primary semibold" href="analysis.html">Весь прогресс</a></div>
+            <div class="content-grid grid-3">
+              <article class="card subject-card"><div class="subject-card-top"><div class="inline"><span class="subject-icon">АЛ</span><div><h3>Алгебра</h3><p class="small muted">12 занятий</p></div></div><span class="badge info">72%</span></div><div><div class="progress"><span style="width:72%"></span></div><p class="micro muted" style="margin-top:7px">3 темы требуют повторения</p></div></article>
+              <article class="card subject-card"><div class="subject-card-top"><div class="inline"><span class="subject-icon violet">ГЕ</span><div><h3>Геометрия</h3><p class="small muted">7 занятий</p></div></div><span class="badge violet">64%</span></div><div><div class="progress"><span style="width:64%;background:var(--violet)"></span></div><p class="micro muted" style="margin-top:7px">Следующая тема: подобие</p></div></article>
+              <article class="card subject-card"><div class="subject-card-top"><div class="inline"><span class="subject-icon green">ФИ</span><div><h3>Физика</h3><p class="small muted">9 занятий</p></div></div><span class="badge success">81%</span></div><div><div class="progress success"><span style="width:81%"></span></div><p class="micro muted" style="margin-top:7px">Хорошая динамика</p></div></article>
+            </div>
+
+            <article class="card">
+              <div class="card-header"><div><h2>Задания на этой неделе</h2><p class="small muted">2 активных · 1 выполнено</p></div><a class="small text-primary semibold" href="homework-review.html">Все задания</a></div>
+              <div class="card-body flush">
+                <div class="list-row"><div class="list-main"><span class="subject-icon">АЛ</span><div class="list-copy"><h3>Квадратные уравнения · 6 задач</h3><p class="small muted">Срок: завтра, 18:00</p></div></div><span class="badge warning">В работе</span></div>
+                <div class="list-row"><div class="list-main"><span class="subject-icon violet">ГЕ</span><div class="list-copy"><h3>Признаки подобия · конспект</h3><p class="small muted">Срок: 4 декабря</p></div></div><span class="badge">Не начато</span></div>
+                <div class="list-row"><div class="list-main"><span class="subject-icon green">ФИ</span><div class="list-copy"><h3>Силы и движение · тест</h3><p class="small muted">Отправлено вчера</p></div></div><span class="badge success">9 / 10</span></div>
+              </div>
+            </article>
+          </div>
+
+          <aside class="stack">
+            <article class="card">
+              <div class="card-header"><h2>Фокус недели</h2><span class="badge violet">Персональный</span></div>
+              <div class="card-body stack">
+                <div><div class="inline" style="justify-content:space-between"><span class="small semibold">Дискриминант</span><span class="small">68%</span></div><div class="progress warning" style="margin-top:8px"><span style="width:68%"></span></div></div>
+                <div><div class="inline" style="justify-content:space-between"><span class="small semibold">Проверка корней</span><span class="small">54%</span></div><div class="progress danger" style="margin-top:8px"><span style="width:54%"></span></div></div>
+                <div><div class="inline" style="justify-content:space-between"><span class="small semibold">Объяснение решения</span><span class="small">76%</span></div><div class="progress success" style="margin-top:8px"><span style="width:76%"></span></div></div>
+                <a class="button secondary" href="analysis.html">Посмотреть карту тем</a>
+              </div>
+            </article>
+            <article class="card">
+              <div class="card-header"><h2>Недавний урок</h2><a class="small text-primary semibold" href="recording.html">Запись</a></div>
+              <div class="card-body stack-sm"><span class="badge success" style="width:max-content">Отчёт подтверждён</span><h3>Алгебра · урок 11</h3><p class="small muted">Вы лучше выбираете способ решения, но в вычислениях всё ещё повторяется одна ошибка.</p><a class="evidence-link" href="recording.html"><span>Перейти к моменту 25:02</span><span class="text-primary">25:02</span></a></div>
+            </article>
+          </aside>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

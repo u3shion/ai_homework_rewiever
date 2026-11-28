@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edulens — интерактивная доска</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body class="board-page">
+  <header class="board-topbar">
+    <div class="inline"><a class="brand" href="index.html" style="padding:0;color:var(--text)"><span class="brand-mark">E</span></a><span class="divider" style="width:1px;height:30px"></span><div><p class="small semibold">Михаил К. / Алгебра</p><p class="micro muted">Квадратные уравнения · автосохранение</p></div></div>
+    <div class="inline-wrap"><span class="badge success">Сохранено</span><div class="inline"><span class="avatar" style="width:30px;height:30px">АП</span><span class="avatar violet" style="width:30px;height:30px;margin-left:-7px">МК</span></div><a class="button secondary small-button" href="lesson.html">Вернуться в урок</a><button class="button small-button">Поделиться</button></div>
+  </header>
+  <main class="board-shell">
+    <aside class="board-tools" aria-label="Инструменты доски">
+      <button class="tool-button active">↖</button>
+      <button class="tool-button">T</button>
+      <button class="tool-button">□</button>
+      <button class="tool-button">○</button>
+      <button class="tool-button">—</button>
+      <button class="tool-button">✎</button>
+      <button class="tool-button">N</button>
+      <button class="tool-button">+</button>
+    </aside>
+    <section class="board-canvas" aria-label="Рабочая область доски">
+      <article class="canvas-card problem"><span class="badge info">Задача</span><h2 style="margin-top:10px">Решить уравнение</h2><p style="margin-top:12px;font-family:Georgia,serif;font-size:1.7rem">2x² + 3x − 2 = 0</p></article>
+      <div class="canvas-line"></div>
+      <article class="canvas-card solution"><span class="badge success">Решение ученика</span><p style="margin-top:10px">a = 2, b = 3, c = −2</p><p style="margin-top:8px">D = 9 + 16 = 25</p><p style="margin-top:8px">x₁ = (−3 + 5) / 4 = 0,5</p><p style="margin-top:8px">x₂ = (−3 − 5) / 4 = −2</p></article>
+      <div class="board-note" style="top:18%;right:10%;transform:rotate(2deg)"><strong>Проверить</strong><br>Подставь оба корня в исходное уравнение.</div>
+      <div class="board-note" style="left:18%;bottom:10%;background:#d9d2ff"><strong>Правило</strong><br>Если D &gt; 0, уравнение имеет два корня.</div>
+    </section>
+    <aside class="board-library">
+      <div class="section-heading"><div><h2>Материалы</h2><p class="small muted">Михаил / Алгебра</p></div><button class="icon-button" aria-label="Добавить">+</button></div>
+      <div class="tabs"><a class="tab active" href="#">Папки</a><a class="tab" href="#">Шаблоны</a></div>
+      <div style="margin-top:16px">
+        <div class="folder"><div class="inline" style="justify-content:space-between"><strong>Квадратные уравнения</strong><span class="badge">8</span></div><p class="small muted">Текущая тема</p></div>
+        <div class="folder"><div class="inline" style="justify-content:space-between"><strong>Линейные функции</strong><span class="badge">12</span></div><p class="small muted">Октябрь · завершено</p></div>
+        <div class="folder"><div class="inline" style="justify-content:space-between"><strong>Системы уравнений</strong><span class="badge">6</span></div><p class="small muted">Сентябрь · завершено</p></div>
+      </div>
+      <div class="section"><h3>Снимки занятий</h3><div class="stack-sm" style="margin-top:10px"><a class="evidence-link" href="recording.html"><div><strong>Урок 12</strong><p class="micro muted">Сегодня · текущая доска</p></div><span class="badge info">Live</span></a><a class="evidence-link" href="recording.html"><div><strong>Урок 11</strong><p class="micro muted">28 ноября</p></div><span class="badge">PNG</span></a><a class="evidence-link" href="recording.html"><div><strong>Урок 10</strong><p class="micro muted">25 ноября</p></div><span class="badge">PNG</span></a></div></div>
+    </aside>
+  </main>
+</body>
+</html>

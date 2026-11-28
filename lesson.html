@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edulens — занятие</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="index.html"><span class="brand-mark">E</span><span>Edulens</span></a>
+      <div class="side-label">Занятие</div>
+      <nav class="side-nav">
+        <a class="side-link" href="index.html"><span class="side-icon"></span>Обзор</a>
+        <a class="side-link active" href="lesson.html"><span class="side-icon"></span>Комната урока</a>
+        <a class="side-link" href="board.html"><span class="side-icon"></span>Рабочая доска</a>
+        <a class="side-link" href="recording.html"><span class="side-icon"></span>Запись урока</a>
+        <a class="side-link" href="analysis.html"><span class="side-icon"></span>Итоги и темы</a>
+      </nav>
+    </aside>
+    <div class="app-content">
+      <header class="topbar">
+        <div><p class="small semibold">Алгебра · урок 12</p><p class="micro muted">Михаил К. · квадратные уравнения</p></div>
+        <div class="topbar-actions"><span class="recording-status">Запись · 38:14</span><a class="button secondary" href="index.html">Завершить занятие</a></div>
+      </header>
+      <main class="page">
+        <div class="lesson-layout">
+          <section class="stack">
+            <article class="call-stage">
+              <div class="call-toolbar"><div><strong>Комната занятия</strong><p class="micro" style="color:#92a1b9">Соединение стабильное</p></div><span class="badge" style="background:#2b3952;color:#dbe5f4">2 участника</span></div>
+              <div class="participants-grid">
+                <div class="participant-tile"><div class="participant-avatar">АП</div><span class="participant-name">Анна Петрова · преподаватель</span></div>
+                <div class="participant-tile"><div class="participant-avatar">МК</div><span class="participant-name">Михаил К. · ученик</span></div>
+              </div>
+              <div class="call-controls"><button class="call-control" aria-label="Микрофон">М</button><button class="call-control" aria-label="Камера">К</button><button class="call-control" aria-label="Демонстрация">Э</button><button class="call-control end" aria-label="Завершить">×</button></div>
+            </article>
+
+            <article class="board-preview">
+              <div class="board-note note-a"><strong>Формула</strong><br>D = b² − 4ac</div>
+              <div class="board-equation">x² − 5x + 6 = 0</div>
+              <div class="board-note note-b"><strong>Проверка</strong><br>Подставить корни</div>
+              <a class="button secondary small-button" href="board.html" style="position:absolute;right:16px;top:16px">Открыть доску</a>
+            </article>
+          </section>
+
+          <aside class="stack">
+            <article class="card">
+              <div class="card-header"><div><h2>AI-наблюдения</h2><p class="small muted">Видит только преподаватель</p></div><span class="badge info">Live</span></div>
+              <div class="card-body stack-sm">
+                <div class="ai-suggestion"><div class="inline" style="justify-content:space-between"><span class="badge warning">Повтор ошибки</span><span class="micro muted">31:12</span></div><p class="small">Второй раз неверно приведён общий знаменатель.</p><div class="inline-wrap"><button class="button small-button">Добавить задание</button><button class="button small-button secondary">Скрыть</button></div></div>
+                <div class="ai-suggestion"><div class="inline" style="justify-content:space-between"><span class="badge success">Прогресс</span><span class="micro muted">34:48</span></div><p class="small">Способ решения выбран самостоятельно, без подсказки.</p><div class="inline-wrap"><button class="button small-button secondary">Сохранить</button><button class="button small-button ghost">Не учитывать</button></div></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><h2>Транскрипт</h2><span class="badge">38:14</span></div>
+              <div class="card-body" style="max-height:330px;overflow:auto">
+                <div class="transcript-line"><span class="micro text-primary">37:22</span><p class="small"><strong>Преподаватель:</strong> Какой шаг будет следующим?</p></div>
+                <div class="transcript-line"><span class="micro text-primary">37:28</span><p class="small"><strong>Михаил:</strong> Посчитаю дискриминант и проверю знак.</p></div>
+                <div class="transcript-line active"><span class="micro text-primary">37:46</span><p class="small"><strong>Михаил:</strong> Получается двадцать пять минус двадцать четыре, то есть один.</p></div>
+                <div class="transcript-line"><span class="micro text-primary">38:02</span><p class="small"><strong>Преподаватель:</strong> Хорошо. Теперь найди оба корня.</p></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><h2>План урока</h2><span class="badge success">2 / 3</span></div>
+              <div class="card-body stack-sm">
+                <label class="inline small"><input type="checkbox" checked>Повторить формулу дискриминанта</label>
+                <label class="inline small"><input type="checkbox" checked>Решить уравнение с двумя корнями</label>
+                <label class="inline small"><input type="checkbox">Самостоятельная контрольная задача</label>
+              </div>
+            </article>
+          </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

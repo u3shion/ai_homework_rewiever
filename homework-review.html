@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edulens — проверка работы</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="index.html"><span class="brand-mark">E</span><span>Edulens</span></a>
+      <div class="side-label">Проверка работы</div>
+      <nav class="side-nav">
+        <a class="side-link" href="index.html"><span class="side-icon"></span>Обзор</a>
+        <a class="side-link active" href="homework-review.html"><span class="side-icon"></span>Работа ученика</a>
+        <a class="side-link" href="analysis.html"><span class="side-icon"></span>Профиль тем</a>
+        <a class="side-link" href="recording.html"><span class="side-icon"></span>Связанный урок</a>
+      </nav>
+    </aside>
+    <div class="app-content">
+      <header class="topbar">
+        <div><p class="small semibold">Домашняя работа №7</p><p class="micro muted">Михаил К. · Алгебра</p></div>
+        <div class="topbar-actions"><span class="badge warning">AI-черновик</span><a class="button secondary" href="index.html">Сохранить</a><a class="button" href="student.html">Опубликовать ученику</a></div>
+      </header>
+      <main class="page">
+        <header class="page-header">
+          <div class="page-header-copy"><p class="small muted">Отправлено сегодня в 09:42</p><h1>Квадратные уравнения</h1><p class="muted">6 заданий · критерии преподавателя · предварительная оценка 7,5 / 10</p></div>
+          <div class="inline-wrap"><span class="badge info">4 замечания</span><span class="badge success">2 сильные стороны</span></div>
+        </header>
+
+        <div class="review-layout">
+          <section class="card" style="padding:24px;background:var(--surface-strong)">
+            <article class="document-sheet">
+              <p class="small muted">Михаил К. · 9 класс</p>
+              <h2 style="margin-top:12px;font-size:1.55rem">Решение квадратных уравнений</h2>
+              <p><strong>Задание 1.</strong> Решить уравнение x² − 5x + 6 = 0.</p>
+              <p>D = 25 − 24 = 1<br>x₁ = (5 + 1) / 2 = 3<br>x₂ = (5 − 1) / 2 = 2</p>
+              <p><strong>Ответ:</strong> 2; 3.</p>
+              <p><strong>Задание 2.</strong> Решить уравнение 2x² + 3x − 2 = 0.</p>
+              <p>D = 9 + 16 = 25<br><span class="highlight">x₁ = (−3 + 5) / 2 = 1</span><br>x₂ = (−3 − 5) / 4 = −2</p>
+              <p><strong>Ответ:</strong> 1; −2.</p>
+              <p><strong>Задание 3.</strong> Объяснить, когда квадратное уравнение не имеет действительных корней.</p>
+              <p><span class="highlight">Если дискриминант меньше или равен нулю, корней нет.</span></p>
+              <p><strong>Вывод.</strong> Для решения нужно определить коэффициенты, найти дискриминант и использовать формулу корней.</p>
+            </article>
+          </section>
+
+          <aside class="stack">
+            <article class="card">
+              <div class="card-header"><div><h2>Критерии</h2><p class="small muted">Рубрика преподавателя</p></div><span class="badge">7,5 / 10</span></div>
+              <div class="card-body stack">
+                <div><div class="inline" style="justify-content:space-between"><span class="small semibold">Ход решения</span><span class="small">3 / 3</span></div><div class="progress success" style="margin-top:8px"><span style="width:100%"></span></div></div>
+                <div><div class="inline" style="justify-content:space-between"><span class="small semibold">Вычисления</span><span class="small">2 / 3</span></div><div class="progress warning" style="margin-top:8px"><span style="width:67%"></span></div></div>
+                <div><div class="inline" style="justify-content:space-between"><span class="small semibold">Обоснование</span><span class="small">1,5 / 2</span></div><div class="progress" style="margin-top:8px"><span style="width:75%"></span></div></div>
+                <div><div class="inline" style="justify-content:space-between"><span class="small semibold">Оформление</span><span class="small">1 / 2</span></div><div class="progress danger" style="margin-top:8px"><span style="width:50%"></span></div></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><h2>AI-замечания</h2><span class="badge warning">Требуют проверки</span></div>
+              <div class="card-body">
+                <div class="comment-card"><div class="inline" style="justify-content:space-between"><span class="badge danger">Ошибка</span><span class="micro muted">Задание 2</span></div><p class="small">В формуле первого корня знаменатель должен быть 4, а не 2.</p><div class="inline-wrap"><button class="button small-button">Подтвердить</button><button class="button small-button secondary">Изменить</button><button class="button small-button ghost">Удалить</button></div></div>
+                <div class="comment-card"><div class="inline" style="justify-content:space-between"><span class="badge warning">Неточность</span><span class="micro muted">Задание 3</span></div><p class="small">При D = 0 существует один действительный корень, поэтому условие нужно уточнить.</p><div class="inline-wrap"><button class="button small-button">Подтвердить</button><button class="button small-button secondary">Изменить</button></div></div>
+                <div class="comment-card"><div class="inline" style="justify-content:space-between"><span class="badge success">Сильная сторона</span><span class="micro muted">Задание 1</span></div><p class="small">Решение полное, вычисления и ответ корректны.</p><div class="inline-wrap"><button class="button small-button">Оставить</button><button class="button small-button ghost">Удалить</button></div></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><h2>Итоговый комментарий</h2></div>
+              <div class="card-body stack-sm"><textarea class="textarea">Хорошо освоен общий алгоритм решения. Обрати внимание на знаменатель в формуле корней и повтори случаи D = 0 и D &lt; 0.</textarea><label class="inline small"><input type="checkbox" checked>Добавить ошибки в карту тем ученика</label></div>
+            </article>
+          </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

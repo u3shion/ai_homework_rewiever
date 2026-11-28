@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edulens — анализ усвоения</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="index.html"><span class="brand-mark">E</span><span>Edulens</span></a>
+      <div class="side-label">Аналитика</div>
+      <nav class="side-nav">
+        <a class="side-link" href="index.html"><span class="side-icon"></span>Обзор</a>
+        <a class="side-link active" href="analysis.html"><span class="side-icon"></span>Карта тем</a>
+        <a class="side-link" href="recording.html"><span class="side-icon"></span>Запись урока</a>
+        <a class="side-link" href="homework-review.html"><span class="side-icon"></span>Работы ученика</a>
+      </nav>
+    </aside>
+    <div class="app-content">
+      <header class="topbar">
+        <div class="inline"><span class="avatar orange">МК</span><div><p class="small semibold">Михаил К. · Алгебра</p><p class="micro muted">Урок 12 · анализ после занятия</p></div></div>
+        <div class="topbar-actions"><span class="badge warning">Черновик преподавателя</span><button class="button secondary">Сохранить</button><button class="button">Подтвердить отчёт</button></div>
+      </header>
+      <main class="page">
+        <header class="page-header">
+          <div class="page-header-copy"><p class="small muted">Построено по записи, транскрипту, ошибкам и заданиям</p><h1>Карта усвоения тем</h1><p class="muted">Цветная область — результат после урока, контур — подтверждённое состояние до занятия.</p></div>
+          <div class="inline-wrap"><button class="button secondary">Текущий урок</button><button class="button secondary">За месяц</button></div>
+        </header>
+
+        <section class="analysis-hero">
+          <article class="card radar-card">
+            <div class="card-header"><div><h2>Профиль навыков · квадратные уравнения</h2><p class="small muted">Шкала 0–100 · уверенность анализа 86%</p></div><div class="inline"><span class="badge info">После урока</span><span class="badge">До урока</span></div></div>
+            <div class="card-body">
+              <svg class="radar-chart" viewBox="0 0 640 540" role="img" aria-label="Радарная диаграмма усвоения тем">
+                <g transform="translate(320 265)" fill="none" stroke="#dbe1eb" stroke-width="1">
+                  <polygon points="0,-38 33,-19 33,19 0,38 -33,19 -33,-19"/>
+                  <polygon points="0,-76 66,-38 66,38 0,76 -66,38 -66,-38"/>
+                  <polygon points="0,-114 99,-57 99,57 0,114 -99,57 -99,-57"/>
+                  <polygon points="0,-152 132,-76 132,76 0,152 -132,76 -132,-76"/>
+                  <polygon points="0,-190 165,-95 165,95 0,190 -165,95 -165,-95"/>
+                  <line x1="0" y1="0" x2="0" y2="-190"/><line x1="0" y1="0" x2="165" y2="-95"/><line x1="0" y1="0" x2="165" y2="95"/><line x1="0" y1="0" x2="0" y2="190"/><line x1="0" y1="0" x2="-165" y2="95"/><line x1="0" y1="0" x2="-165" y2="-95"/>
+                </g>
+                <g transform="translate(320 265)">
+                  <polygon points="0,-116 89,-51 109,63 0,93 -69,40 -95,-55" fill="#8b96a8" fill-opacity=".12" stroke="#8b96a8" stroke-width="2" stroke-dasharray="7 6"/>
+                  <polygon points="0,-156 112,-65 94,54 0,140 -104,60 -118,-68" fill="#4867f2" fill-opacity=".28" stroke="#4867f2" stroke-width="3"/>
+                  <circle cx="0" cy="-156" r="6" fill="#4867f2" stroke="#fff" stroke-width="2"/><circle cx="112" cy="-65" r="6" fill="#4867f2" stroke="#fff" stroke-width="2"/><circle cx="94" cy="54" r="6" fill="#4867f2" stroke="#fff" stroke-width="2"/><circle cx="0" cy="140" r="6" fill="#4867f2" stroke="#fff" stroke-width="2"/><circle cx="-104" cy="60" r="6" fill="#4867f2" stroke="#fff" stroke-width="2"/><circle cx="-118" cy="-68" r="6" fill="#4867f2" stroke="#fff" stroke-width="2"/>
+                </g>
+                <g fill="#152034" font-family="Inter, sans-serif" font-size="14" font-weight="650">
+                  <text x="320" y="42" text-anchor="middle">Понимание условия</text>
+                  <text x="510" y="150">Выбор метода</text>
+                  <text x="512" y="384">Точность</text>
+                  <text x="320" y="512" text-anchor="middle">Объяснение</text>
+                  <text x="128" y="384" text-anchor="end">Перенос</text>
+                  <text x="150" y="150" text-anchor="end">Самостоятельность</text>
+                </g>
+              </svg>
+            </div>
+          </article>
+
+          <aside class="stack">
+            <article class="card">
+              <div class="card-header"><div><h2>Точность вычислений</h2><p class="small muted">Выбранная ось диаграммы</p></div><span class="badge danger">57 / 100</span></div>
+              <div class="card-body stack">
+                <div><p class="metric-value">57</p><p class="small muted">Было 66 · изменение −9</p></div>
+                <div class="progress danger"><span style="width:57%"></span></div>
+                <div><h3>Основание оценки</h3><p class="small muted" style="margin-top:5px">Зафиксированы 3 вычислительные ошибки, две из них одного типа.</p></div>
+                <div><h3>Что мешает</h3><p class="small muted" style="margin-top:5px">Повторяется ошибка при использовании знаменателя 2a.</p></div>
+                <div><h3>Следующий шаг</h3><p class="small muted" style="margin-top:5px">4 коротких вычисления с обязательной самопроверкой.</p></div>
+              </div>
+            </article>
+            <article class="card">
+              <div class="card-header"><h2>Доказательства</h2><span class="badge info">Уверенность 93%</span></div>
+              <div class="card-body stack-sm"><a class="evidence-link" href="recording.html"><span><strong>Ошибка в знаменателе</strong><br><span class="small muted">Запись занятия</span></span><span class="text-primary">26:17</span></a><a class="evidence-link" href="recording.html"><span><strong>Ошибка исправлена</strong><br><span class="small muted">После смысловой подсказки</span></span><span class="text-primary">26:36</span></a><a class="evidence-link" href="homework-review.html"><span><strong>Та же ошибка в работе</strong><br><span class="small muted">Домашняя работа №7</span></span><span class="text-primary">Открыть</span></a></div>
+            </article>
+          </aside>
+        </section>
+
+        <section class="content-grid grid-2 section">
+          <article class="card">
+            <div class="card-header"><div><h2>Все темы урока</h2><p class="small muted">Баллы до и после занятия</p></div><span class="badge">6 тем</span></div>
+            <div class="card-body">
+              <div class="topic-score"><div><strong>Понимание условия</strong><p class="small muted">61 → 82 · уверенность 91%</p></div><span class="text-success semibold">+21</span><div class="progress success"><span style="width:82%"></span></div></div>
+              <div class="topic-score"><div><strong>Выбор метода</strong><p class="small muted">54 → 68 · уверенность 84%</p></div><span class="text-success semibold">+14</span><div class="progress"><span style="width:68%"></span></div></div>
+              <div class="topic-score"><div><strong>Точность вычислений</strong><p class="small muted">66 → 57 · уверенность 93%</p></div><span class="text-danger semibold">−9</span><div class="progress danger"><span style="width:57%"></span></div></div>
+              <div class="topic-score"><div><strong>Объяснение решения</strong><p class="small muted">49 → 74 · уверенность 76%</p></div><span class="text-success semibold">+25</span><div class="progress success"><span style="width:74%"></span></div></div>
+              <div class="topic-score"><div><strong>Перенос на новую задачу</strong><p class="small muted">42 → 63 · уверенность 72%</p></div><span class="text-success semibold">+21</span><div class="progress"><span style="width:63%"></span></div></div>
+              <div class="topic-score"><div><strong>Самостоятельность</strong><p class="small muted">58 → 71 · уверенность 88%</p></div><span class="text-success semibold">+13</span><div class="progress success"><span style="width:71%"></span></div></div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-header"><div><h2>Рекомендуемый план</h2><p class="small muted">Черновик для подтверждения преподавателем</p></div><span class="badge violet">3 шага</span></div>
+            <div class="card-body timeline">
+              <div class="timeline-item"><span class="timeline-dot"></span><div><h3>Точность формулы корней</h3><p class="small muted">Короткая серия из 4 вычислений перед следующим уроком.</p><div class="inline-wrap" style="margin-top:9px"><span class="badge danger">Приоритет</span><span class="badge">10 минут</span></div></div></div>
+              <div class="timeline-item"><span class="timeline-dot"></span><div><h3>Самопроверка ответа</h3><p class="small muted">Чек-лист из трёх действий после нахождения корней.</p><div class="inline-wrap" style="margin-top:9px"><span class="badge warning">Повторить</span><span class="badge">5 минут</span></div></div></div>
+              <div class="timeline-item"><span class="timeline-dot"></span><div><h3>Перенос метода</h3><p class="small muted">Одна задача в новом контексте на следующем занятии.</p><div class="inline-wrap" style="margin-top:9px"><span class="badge info">На уроке</span><span class="badge">8 минут</span></div></div></div>
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

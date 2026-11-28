@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edulens — кабинет преподавателя</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="index.html"><span class="brand-mark">E</span><span>Edulens</span></a>
+      <div class="side-label">Рабочее пространство</div>
+      <nav class="side-nav" aria-label="Основная навигация">
+        <a class="side-link active" href="index.html"><span class="side-icon"></span>Обзор</a>
+        <a class="side-link" href="lesson.html"><span class="side-icon"></span>Занятия</a>
+        <a class="side-link" href="homework-review.html"><span class="side-icon"></span>Проверка работ</a>
+        <a class="side-link" href="recording.html"><span class="side-icon"></span>Записи</a>
+        <a class="side-link" href="analysis.html"><span class="side-icon"></span>Аналитика</a>
+        <a class="side-link" href="board.html"><span class="side-icon"></span>Доски</a>
+      </nav>
+      <div class="side-label">Просмотр роли</div>
+      <nav class="side-nav">
+        <a class="side-link" href="student.html"><span class="side-icon"></span>Кабинет ученика</a>
+        <a class="side-link" href="login.html"><span class="side-icon"></span>Вход</a>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="support-card">
+          <p class="small semibold">Нужна помощь?</p>
+          <p class="micro" style="color:#9eabc0;margin-top:4px">Документация и ответы по работе платформы.</p>
+        </div>
+      </div>
+    </aside>
+
+    <div class="app-content">
+      <header class="topbar">
+        <label class="search"><span>⌕</span><input type="search" placeholder="Найти ученика, урок или работу"></label>
+        <div class="topbar-actions">
+          <button class="icon-button" aria-label="Уведомления">•</button>
+          <div class="profile-chip">
+            <div class="avatar">АП</div>
+            <div class="profile-text"><p class="small semibold">Анна Петрова</p><p class="micro muted">Преподаватель</p></div>
+          </div>
+        </div>
+      </header>
+
+      <main class="page">
+        <header class="page-header">
+          <div class="page-header-copy">
+            <p class="small muted">Понедельник, 1 декабря</p>
+            <h1>Добрый день, Анна</h1>
+            <p class="muted">Сегодня 4 занятия и 3 AI-отчёта ждут подтверждения.</p>
+          </div>
+          <div class="inline-wrap">
+            <a class="button secondary" href="board.html">Новая доска</a>
+            <a class="button" href="lesson.html">Начать занятие</a>
+          </div>
+        </header>
+
+        <section class="content-grid grid-4" aria-label="Ключевые показатели">
+          <article class="card metric"><div class="metric-top"><span class="muted small">Активные ученики</span><span class="badge info">+2</span></div><div class="metric-value">24</div><div class="metric-note">За последние 30 дней</div></article>
+          <article class="card metric"><div class="metric-top"><span class="muted small">Уроки на неделе</span><span class="badge success">18</span></div><div class="metric-value">12 / 18</div><div class="progress success"><span style="width:67%"></span></div></article>
+          <article class="card metric"><div class="metric-top"><span class="muted small">На проверке</span><span class="badge warning">Важно</span></div><div class="metric-value">7</div><div class="metric-note">3 отчёта, 4 домашних работы</div></article>
+          <article class="card metric"><div class="metric-top"><span class="muted small">Средний прогресс</span><span class="badge violet">Месяц</span></div><div class="metric-value">+14%</div><div class="metric-note text-success">Рост по подтверждённым темам</div></article>
+        </section>
+
+        <section class="content-grid dashboard-grid section">
+          <div class="stack">
+            <article class="card welcome-card">
+              <div class="welcome-copy">
+                <span class="badge" style="width:max-content;background:rgb(255 255 255 / 12%);color:#dce5f4">Следующее занятие через 25 минут</span>
+                <h2 style="font-size:1.55rem">Алгебра с Михаилом</h2>
+                <p style="color:#aebbd0">Квадратные уравнения · урок 12 · подготовлена доска и 3 задания на повторение.</p>
+                <div class="inline-wrap"><a class="button" href="lesson.html">Перейти в урок</a><a class="button ghost" style="color:#dce5f4" href="board.html">Открыть доску</a></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><div><h2>Расписание на сегодня</h2><p class="small muted">4 занятия · 3 ч 40 мин</p></div><a class="small text-primary semibold" href="lesson.html">Все занятия</a></div>
+              <div class="card-body flush">
+                <div class="list-row"><div class="list-main"><div class="schedule-time">10:00</div><div class="subject-icon">АЛ</div><div class="list-copy"><h3>Алгебра · Михаил К.</h3><p class="small muted">Квадратные уравнения</p></div></div><span class="badge success">Завершено</span></div>
+                <div class="list-row"><div class="list-main"><div class="schedule-time">13:30</div><div class="subject-icon violet">ГЕ</div><div class="list-copy"><h3>Геометрия · София Л.</h3><p class="small muted">Подобие треугольников</p></div></div><span class="badge info">Через 25 мин</span></div>
+                <div class="list-row"><div class="list-main"><div class="schedule-time">16:00</div><div class="subject-icon green">ФИ</div><div class="list-copy"><h3>Физика · Артём С.</h3><p class="small muted">Законы Ньютона</p></div></div><span class="badge">Запланировано</span></div>
+                <div class="list-row"><div class="list-main"><div class="schedule-time">18:20</div><div class="subject-icon orange">МА</div><div class="list-copy"><h3>Математика · Алиса В.</h3><p class="small muted">Дроби и пропорции</p></div></div><span class="badge">Запланировано</span></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><div><h2>Ученики, требующие внимания</h2><p class="small muted">По данным подтверждённых наблюдений</p></div><a class="small text-primary semibold" href="analysis.html">Открыть аналитику</a></div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Ученик</th><th>Предмет</th><th>Сигнал</th><th>Динамика</th></tr></thead>
+                  <tbody>
+                    <tr><td><div class="inline"><span class="avatar orange">МК</span><strong>Михаил К.</strong></div></td><td>Алгебра</td><td><span class="badge danger">Повтор ошибки</span></td><td class="text-danger">−8%</td></tr>
+                    <tr><td><div class="inline"><span class="avatar violet">СЛ</span><strong>София Л.</strong></div></td><td>Геометрия</td><td><span class="badge warning">Низкая уверенность</span></td><td class="text-warning">без изменений</td></tr>
+                    <tr><td><div class="inline"><span class="avatar green">АС</span><strong>Артём С.</strong></div></td><td>Физика</td><td><span class="badge info">Нужна практика</span></td><td class="text-success">+5%</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+
+          <aside class="stack">
+            <article class="card">
+              <div class="card-header"><h2>Ждут подтверждения</h2><span class="badge warning">3</span></div>
+              <div class="card-body flush">
+                <div class="list-row"><div class="list-main"><span class="avatar">МК</span><div class="list-copy"><h3>Отчёт по уроку</h3><p class="small muted">Михаил · 10:00</p></div></div><a class="button small-button secondary" href="analysis.html">Проверить</a></div>
+                <div class="list-row"><div class="list-main"><span class="avatar violet">СЛ</span><div class="list-copy"><h3>5 AI-замечаний</h3><p class="small muted">София · вчера</p></div></div><a class="button small-button secondary" href="homework-review.html">Проверить</a></div>
+                <div class="list-row"><div class="list-main"><span class="avatar green">АС</span><div class="list-copy"><h3>План повторения</h3><p class="small muted">Артём · вчера</p></div></div><a class="button small-button secondary" href="analysis.html">Проверить</a></div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><h2>Последние записи</h2><a class="small text-primary semibold" href="recording.html">Все</a></div>
+              <div class="card-body stack-sm">
+                <a class="evidence-link" href="recording.html"><div><strong>Алгебра · урок 11</strong><p class="small muted">58 мин · 28 ноября</p></div><span class="badge success">Готово</span></a>
+                <a class="evidence-link" href="recording.html"><div><strong>Физика · урок 8</strong><p class="small muted">46 мин · 27 ноября</p></div><span class="badge success">Готово</span></a>
+                <a class="evidence-link" href="recording.html"><div><strong>Геометрия · урок 6</strong><p class="small muted">62 мин · 26 ноября</p></div><span class="badge info">Анализ</span></a>
+              </div>
+            </article>
+          </aside>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
