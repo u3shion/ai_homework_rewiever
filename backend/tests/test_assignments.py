@@ -1,0 +1,248 @@
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.user import User, UserRole
+from tests.factories import create_user
+
+
+async def login(client: AsyncClient, email: str) -> None:
+    response = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "VerySecure123!"},
+    )
+    assert response.status_code == 200, response.text
+
+
+async def logout(client: AsyncClient) -> None:
+    assert (await client.post("/api/v1/auth/logout")).status_code == 200
+
+
+async def prepare_course(
+    client: AsyncClient, db: AsyncSession
+) -> tuple[User, User, dict[str, object], dict[str, object]]:
+    await create_user(db, email="admin@example.com", role=UserRole.ADMIN)
+    teacher = await create_user(
+        db,
+        email="teacher@example.com",
+        role=UserRole.TEACHER,
+        full_name="Anna Teacher",
+    )
+    student = await create_user(
+        db,
+        email="student@example.com",
+        role=UserRole.STUDENT,
+        full_name="Mikhail Student",
+    )
+    await login(client, "admin@example.com")
+    subject_response = await client.post(
+        "/api/v1/subjects",
+        json={"name": "Algebra", "owner_id": str(teacher.id)},
+    )
+    assert subject_response.status_code == 201, subject_response.text
+    subject = subject_response.json()
+    topic_response = await client.post(
+        f"/api/v1/subjects/{subject['id']}/topics",
+        json={"title": "Quadratic equations"},
+    )
+    assert topic_response.status_code == 201, topic_response.text
+    topic = topic_response.json()
+    course_response = await client.post(
+        "/api/v1/courses",
+        json={
+            "subject_id": subject["id"],
+            "teacher_id": str(teacher.id),
+            "title": "Algebra · grade 8",
+        },
+    )
+    assert course_response.status_code == 201, course_response.text
+    course = course_response.json()
+    enrolled = await client.post(f"/api/v1/courses/{course['id']}/students/{student.id}")
+    assert enrolled.status_code == 201, enrolled.text
+    await logout(client)
+    await login(client, teacher.email)
+    return teacher, student, topic, course
+
+
+async def create_published_assignment(
+    client: AsyncClient,
+    *,
+    course_id: str,
+    topic_id: str,
+    max_attempts: int = 2,
+) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    assignment_response = await client.post(
+        "/api/v1/assignments",
+        json={
+            "course_id": course_id,
+            "title": "Quadratic equations",
+            "description": "Solve the equation and explain the method.",
+            "max_score": "10.00",
+            "max_attempts": max_attempts,
+            "topic_ids": [topic_id],
+        },
+    )
+    assert assignment_response.status_code == 201, assignment_response.text
+    assignment = assignment_response.json()
+    item_response = await client.post(
+        f"/api/v1/assignments/{assignment['id']}/items",
+        json={
+            "item_type": "text",
+            "title": "Solve x² − 5x + 6 = 0",
+            "prompt": "Write the full solution.",
+            "position": 1,
+            "max_score": "10.00",
+            "reference_answer": {"text": "x = 2 or x = 3"},
+        },
+    )
+    assert item_response.status_code == 201, item_response.text
+    item = item_response.json()
+    criterion_response = await client.post(
+        f"/api/v1/assignments/{assignment['id']}/criteria",
+        json={
+            "item_id": item["id"],
+            "title": "Correct solution",
+            "description": "The method and roots are correct.",
+            "guidance": "Check the discriminant and both roots.",
+            "position": 1,
+            "max_score": "10.00",
+        },
+    )
+    assert criterion_response.status_code == 201, criterion_response.text
+    criterion = criterion_response.json()
+    publish = await client.post(f"/api/v1/assignments/{assignment['id']}/publish", json={})
+    assert publish.status_code == 200, publish.text
+    assignment = publish.json()
+    return assignment, item, criterion
+
+
+async def submit_text_answer(
+    client: AsyncClient, assignment_id: str, item_id: str, text: str
+) -> dict[str, object]:
+    submission_response = await client.post(f"/api/v1/assignments/{assignment_id}/submissions")
+    assert submission_response.status_code == 201, submission_response.text
+    submission = submission_response.json()
+    answer = await client.put(
+        f"/api/v1/submissions/{submission['id']}/answers/{item_id}",
+        json={"content": {"text": text}},
+    )
+    assert answer.status_code == 200, answer.text
+    submitted = await client.post(f"/api/v1/submissions/{submission['id']}/submit")
+    assert submitted.status_code == 200, submitted.text
+    return submitted.json()
+
+
+async def test_complete_manual_review_flow(client: AsyncClient, db: AsyncSession) -> None:
+    teacher, student, topic, course = await prepare_course(client, db)
+    assignment, item, criterion = await create_published_assignment(
+        client, course_id=str(course["id"]), topic_id=str(topic["id"])
+    )
+    immutable = await client.patch(
+        f"/api/v1/assignments/{assignment['id']}", json={"title": "Changed"}
+    )
+    assert immutable.status_code == 409
+
+    await logout(client)
+    await login(client, student.email)
+    details = await client.get(f"/api/v1/assignments/{assignment['id']}")
+    assert details.status_code == 200, details.text
+    assert "reference_answer" not in details.json()["items"][0]
+    assert "guidance" not in details.json()["criteria"][0]
+    submission = await submit_text_answer(
+        client,
+        str(assignment["id"]),
+        str(item["id"]),
+        "D = 1, therefore x = 2 and x = 3.",
+    )
+    locked = await client.put(
+        f"/api/v1/submissions/{submission['id']}/answers/{item['id']}",
+        json={"content": {"text": "Changed after submit"}},
+    )
+    assert locked.status_code == 409
+
+    await logout(client)
+    await login(client, teacher.email)
+    review_response = await client.post(f"/api/v1/submissions/{submission['id']}/review")
+    assert review_response.status_code == 201, review_response.text
+    review = review_response.json()
+    score = await client.put(
+        f"/api/v1/reviews/{review['id']}/criteria/{criterion['id']}",
+        json={"score": "9.00", "comment": "The method is correct."},
+    )
+    assert score.status_code == 200, score.text
+    comment = await client.post(
+        f"/api/v1/reviews/{review['id']}/comments",
+        json={
+            "item_id": item["id"],
+            "kind": "suggestion",
+            "body": "Show the substitution check next time.",
+            "anchor": {"field": "text", "start": 0, "end": 5},
+        },
+    )
+    assert comment.status_code == 201, comment.text
+    summary = await client.patch(
+        f"/api/v1/reviews/{review['id']}",
+        json={"summary": "Good work. Add a final check."},
+    )
+    assert summary.status_code == 200
+    published = await client.post(f"/api/v1/reviews/{review['id']}/publish")
+    assert published.status_code == 200, published.text
+    assert published.json()["total_score"] == "9.00"
+
+    await logout(client)
+    await login(client, student.email)
+    visible_review = await client.get(f"/api/v1/submissions/{submission['id']}/review")
+    assert visible_review.status_code == 200, visible_review.text
+    assert visible_review.json()["summary"] == "Good work. Add a final check."
+    assert visible_review.json()["comments"][0]["status"] == "accepted"
+
+
+async def test_changes_requested_creates_versioned_second_attempt(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    teacher, student, topic, course = await prepare_course(client, db)
+    assignment, item, _ = await create_published_assignment(
+        client,
+        course_id=str(course["id"]),
+        topic_id=str(topic["id"]),
+        max_attempts=2,
+    )
+    await logout(client)
+    await login(client, student.email)
+    first = await submit_text_answer(
+        client, str(assignment["id"]), str(item["id"]), "Incomplete solution"
+    )
+    await logout(client)
+    await login(client, teacher.email)
+    review = await client.post(f"/api/v1/submissions/{first['id']}/review")
+    assert review.status_code == 201
+    requested = await client.post(f"/api/v1/reviews/{review.json()['id']}/request-changes")
+    assert requested.status_code == 200, requested.text
+
+    await logout(client)
+    await login(client, student.email)
+    second = await client.post(f"/api/v1/assignments/{assignment['id']}/submissions")
+    assert second.status_code == 201, second.text
+    assert second.json()["attempt_number"] == 2
+    attempts = await client.get(f"/api/v1/assignments/{assignment['id']}/my-submissions")
+    assert attempts.status_code == 200
+    assert [attempt["status"] for attempt in attempts.json()] == [
+        "superseded",
+        "draft",
+    ]
+
+
+async def test_outsider_cannot_read_assignment_or_submission(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _, student, topic, course = await prepare_course(client, db)
+    outsider = await create_user(db, email="outsider@example.com", role=UserRole.STUDENT)
+    assignment, item, _ = await create_published_assignment(
+        client, course_id=str(course["id"]), topic_id=str(topic["id"])
+    )
+    await logout(client)
+    await login(client, student.email)
+    submission = await submit_text_answer(client, str(assignment["id"]), str(item["id"]), "Answer")
+    await logout(client)
+    await login(client, outsider.email)
+    assert (await client.get(f"/api/v1/assignments/{assignment['id']}")).status_code == 403
+    assert (await client.get(f"/api/v1/submissions/{submission['id']}")).status_code == 403

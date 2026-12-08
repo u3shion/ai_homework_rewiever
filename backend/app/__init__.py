@@ -1,0 +1,1 @@
+"""Edulens backend application."""
