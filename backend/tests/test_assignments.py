@@ -1,9 +1,11 @@
 import hashlib
+import uuid
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User, UserRole
+from app.services.job_runner import JobRunner
 from tests.factories import create_user
 
 
@@ -196,6 +198,91 @@ async def test_complete_manual_review_flow(client: AsyncClient, db: AsyncSession
     assert visible_review.status_code == 200, visible_review.text
     assert visible_review.json()["summary"] == "Good work. Add a final check."
     assert visible_review.json()["comments"][0]["status"] == "accepted"
+
+    mastery = await client.get(
+        f"/api/v1/courses/{course['id']}/students/{student.id}/mastery"
+    )
+    assert mastery.status_code == 200, mastery.text
+    profile = mastery.json()
+    assert profile["overall_score"] == 90
+    assert profile["overall_confidence"] >= 0.9
+    assert profile["topics"][0]["topic_id"] == topic["id"]
+    assert profile["topics"][0]["mastery_score"] == 90
+    assert profile["topics"][0]["homework_evidence_count"] == 1
+    assert profile["topics"][0]["lesson_evidence_count"] == 0
+    assert profile["topics"][0]["evidence"][0]["source"] == "homework_review"
+
+
+async def test_ai_review_draft_is_applied_to_manual_review(
+    client: AsyncClient,
+    db: AsyncSession,
+    storage,
+    broker,
+    ai_reviewer,
+) -> None:
+    teacher, student, topic, course = await prepare_course(client, db)
+    assignment, item, criterion = await create_published_assignment(
+        client, course_id=str(course["id"]), topic_id=str(topic["id"])
+    )
+    await logout(client)
+    await login(client, student.email)
+    submission = await submit_text_answer(
+        client,
+        str(assignment["id"]),
+        str(item["id"]),
+        "D = 1, therefore x = 2 and x = 3.",
+    )
+    assert (
+        await client.get(f"/api/v1/submissions/{submission['id']}/ai-review")
+    ).status_code == 403
+
+    await logout(client)
+    await login(client, teacher.email)
+    queued = await client.post(f"/api/v1/submissions/{submission['id']}/ai-review")
+    assert queued.status_code == 202, queued.text
+    job = await JobRunner(
+        db,
+        storage,
+        broker,
+        ai_reviewer=ai_reviewer,
+    ).run(uuid.UUID(queued.json()["id"]))
+    assert job is not None
+    assert job.status.value == "succeeded"
+    assert ai_reviewer.context is not None
+    assert ai_reviewer.context.items[0].reference_answer == {
+        "text": "x = 2 or x = 3"
+    }
+    assert ai_reviewer.context.criteria[0].guidance == (
+        "Check the discriminant and both roots."
+    )
+
+    draft_response = await client.get(
+        f"/api/v1/submissions/{submission['id']}/ai-review"
+    )
+    assert draft_response.status_code == 200, draft_response.text
+    draft = draft_response.json()
+    assert draft["status"] == "draft"
+    assert draft["model_name"] == "test-review-model"
+    assert draft["suggested_total_score"] == "8.50"
+    assert draft["criterion_assessments"][0]["criterion_id"] == criterion["id"]
+    assert draft["findings"][0]["answer_id"] is not None
+
+    applied_response = await client.post(
+        f"/api/v1/submissions/{submission['id']}/ai-review/apply"
+    )
+    assert applied_response.status_code == 200, applied_response.text
+    applied = applied_response.json()
+    assert applied["total_score"] == "8.50"
+    assert applied["scores"][0]["criterion_id"] == criterion["id"]
+    assert applied["comments"][0]["source"] == "ai"
+    assert applied["comments"][0]["status"] == "draft"
+    assert applied["comments"][0]["author_user_id"] is None
+
+    applied_again = await client.post(
+        f"/api/v1/submissions/{submission['id']}/ai-review/apply"
+    )
+    assert applied_again.status_code == 200, applied_again.text
+    assert len(applied_again.json()["comments"]) == 1
 
 
 async def test_changes_requested_creates_versioned_second_attempt(

@@ -11,6 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
+from app.ai_review.base import SubmissionAIReviewContext
+from app.ai_review.schemas import (
+    AICriterionAssessmentOutput,
+    AIReviewFindingOutput,
+    SubmissionAIReviewOutput,
+)
 from app.analysis.base import LessonAnalysisContext
 from app.analysis.schemas import (
     Difficulty,
@@ -23,7 +29,10 @@ from app.api.deps import get_job_broker, get_object_storage
 from app.db.base import Base
 from app.db.session import get_db
 from app.diarization.base import DiarizationResult, SpeakerTurn
+from app.learning_plan.base import LearningPlanContext
+from app.learning_plan.schemas import LearningPlanItemOutput, LearningPlanOutput
 from app.main import app
+from app.models.assignments import ReviewCommentKind
 from app.transcription.base import TranscriptionResult, TranscriptSegment
 
 
@@ -171,6 +180,89 @@ class FakeLessonAnalyzer:
         )
 
 
+class FakeSubmissionAIReviewer:
+    provider = "fake-llm"
+    model_name = "test-review-model"
+    prompt_version = "submission-ai-review-test-v1"
+
+    def __init__(self) -> None:
+        self.context: SubmissionAIReviewContext | None = None
+
+    async def analyze(
+        self, context: SubmissionAIReviewContext
+    ) -> SubmissionAIReviewOutput:
+        self.context = context
+        criterion = context.criteria[0]
+        item = context.items[0]
+        return SubmissionAIReviewOutput(
+            summary="Решение в целом верное, но объяснение можно дополнить.",
+            strengths=["Получены правильные корни."],
+            criterion_assessments=[
+                AICriterionAssessmentOutput(
+                    criterion_id=criterion.id,
+                    suggested_score=8.5,
+                    confidence=0.82,
+                    rationale="Корни верны, но проверка подстановкой не показана.",
+                    evidence=["x = 2 and x = 3"],
+                    needs_review=True,
+                )
+            ],
+            findings=[
+                AIReviewFindingOutput(
+                    item_id=item.id,
+                    answer_id=item.answer_id,
+                    kind=ReviewCommentKind.SUGGESTION,
+                    body="Добавь проверку корней подстановкой.",
+                    evidence="В ответе нет подстановки.",
+                    confidence=0.8,
+                )
+            ],
+            recommendations=["Проверять найденные корни."],
+            limitations=["Это предварительная AI-проверка."],
+        )
+
+
+class FakeLearningPlanGenerator:
+    provider = "fake-llm"
+    model_name = "test-learning-plan-model"
+    prompt_version = "learning-plan-test-v1"
+
+    def __init__(self) -> None:
+        self.context: LearningPlanContext | None = None
+
+    async def generate(self, context: LearningPlanContext) -> LearningPlanOutput:
+        self.context = context
+        topic = min(context.topics, key=lambda item: item.mastery_score)
+        return LearningPlanOutput(
+            title="План по алгебре",
+            summary="Сначала закрепим слабую тему, затем проведём самопроверку.",
+            objective="Повысить устойчивость решения квадратных уравнений.",
+            items=[
+                LearningPlanItemOutput(
+                    topic_id=topic.id,
+                    kind="practice",
+                    title="Практика квадратных уравнений",
+                    description="Решить пять уравнений с проверкой каждого корня.",
+                    expected_outcome="Не менее четырёх верных решений из пяти.",
+                    priority="high",
+                    estimated_minutes=30,
+                    target_days=3,
+                ),
+                LearningPlanItemOutput(
+                    topic_id=topic.id,
+                    kind="assessment",
+                    title="Короткая самопроверка",
+                    description="Решить два новых уравнения без подсказок.",
+                    expected_outcome="Оба решения содержат проверку подстановкой.",
+                    priority="medium",
+                    estimated_minutes=15,
+                    target_days=5,
+                ),
+            ],
+            limitations=[],
+        )
+
+
 test_engine = create_async_engine(
     "sqlite+aiosqlite://",
     connect_args={"check_same_thread": False},
@@ -217,6 +309,16 @@ def diarizer() -> FakeSpeakerDiarizer:
 @pytest.fixture
 def analyzer() -> FakeLessonAnalyzer:
     return FakeLessonAnalyzer()
+
+
+@pytest.fixture
+def ai_reviewer() -> FakeSubmissionAIReviewer:
+    return FakeSubmissionAIReviewer()
+
+
+@pytest.fixture
+def learning_plan_generator() -> FakeLearningPlanGenerator:
+    return FakeLearningPlanGenerator()
 
 
 @pytest_asyncio.fixture

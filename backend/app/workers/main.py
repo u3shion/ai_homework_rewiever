@@ -3,10 +3,12 @@ import logging
 
 from redis.exceptions import RedisError
 
+from app.ai_review.ollama import OllamaSubmissionAIReviewer
 from app.analysis.ollama import OllamaLessonAnalyzer
 from app.core.config import settings
 from app.db.session import AsyncSessionFactory, engine
 from app.diarization.pyannote import PyannoteSpeakerDiarizer
+from app.learning_plan.ollama import OllamaLearningPlanGenerator
 from app.queue.redis import RedisJobBroker
 from app.repositories.jobs import JobRepository
 from app.services.job_runner import JobRunner
@@ -35,6 +37,22 @@ async def run_worker() -> None:
         beam_size=settings.transcription_beam_size,
     )
     analyzer = OllamaLessonAnalyzer(
+        base_url=settings.ollama_base_url,
+        model_name=settings.ollama_model_name,
+        timeout_seconds=settings.ollama_timeout_seconds,
+        keep_alive=settings.ollama_keep_alive,
+        context_length=settings.ollama_context_length,
+        max_output_tokens=settings.ollama_max_output_tokens,
+    )
+    ai_reviewer = OllamaSubmissionAIReviewer(
+        base_url=settings.ollama_base_url,
+        model_name=settings.ollama_model_name,
+        timeout_seconds=settings.ollama_timeout_seconds,
+        keep_alive=settings.ollama_keep_alive,
+        context_length=settings.ollama_context_length,
+        max_output_tokens=settings.ollama_max_output_tokens,
+    )
+    learning_plan_generator = OllamaLearningPlanGenerator(
         base_url=settings.ollama_base_url,
         model_name=settings.ollama_model_name,
         timeout_seconds=settings.ollama_timeout_seconds,
@@ -71,6 +89,8 @@ async def run_worker() -> None:
                         analyzer,
                         settings.analysis_max_transcript_chars,
                         diarizer,
+                        ai_reviewer,
+                        learning_plan_generator,
                     ).run(job_id)
                     if job:
                         logger.info(

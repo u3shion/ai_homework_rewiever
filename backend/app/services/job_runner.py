@@ -3,25 +3,58 @@ import hashlib
 import os
 import tempfile
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai_review.base import (
+    AIReviewAttachmentContext,
+    AIReviewCriterionContext,
+    AIReviewItemContext,
+    SubmissionAIReviewAnalyzer,
+    SubmissionAIReviewContext,
+)
+from app.ai_review.normalization import normalize_ai_review_output
 from app.analysis.base import AnalysisTopic, LessonAnalysisContext, LessonAnalyzer
 from app.analysis.normalization import normalize_analysis_output
 from app.analysis.schemas import LessonAnalysisOutput
 from app.diarization.base import SpeakerDiarizer, SpeakerTurn
+from app.learning_plan.base import (
+    LearningPlanContext,
+    LearningPlanGenerator,
+    LearningPlanTopicContext,
+)
+from app.learning_plan.normalization import normalize_learning_plan_output
+from app.models.ai_reviews import (
+    AIReviewCriterionAssessment,
+    AIReviewDraft,
+    AIReviewFinding,
+    AIReviewStatus,
+)
 from app.models.analyses import LessonAnalysis, LessonTopicAssessment
+from app.models.assignments import SubmissionStatus
 from app.models.jobs import BackgroundJob, JobKind, JobStatus
+from app.models.learning_plans import (
+    LearningPlan,
+    LearningPlanItem,
+    LearningPlanItemKind,
+    LearningPlanItemSource,
+    LearningPlanPriority,
+)
 from app.models.recordings import LessonTranscript, RecordingStatus
 from app.models.user import User, UserRole
 from app.queue.base import JobBroker
 from app.repositories.academic import AcademicRepository
+from app.repositories.ai_reviews import AIReviewRepository
 from app.repositories.analyses import AnalysisRepository
+from app.repositories.assignments import AssignmentRepository
 from app.repositories.jobs import JobRepository
+from app.repositories.learning_plans import LearningPlanRepository
 from app.repositories.recordings import RecordingRepository
 from app.repositories.transcripts import TranscriptRepository
+from app.services.mastery import MasteryService
 from app.storage.base import ObjectStorage
 from app.transcription.base import Transcriber, TranscriptionResult
 
@@ -36,6 +69,8 @@ class JobRunner:
         analyzer: LessonAnalyzer | None = None,
         analysis_max_transcript_chars: int = 60_000,
         diarizer: SpeakerDiarizer | None = None,
+        ai_reviewer: SubmissionAIReviewAnalyzer | None = None,
+        learning_plan_generator: LearningPlanGenerator | None = None,
     ) -> None:
         self.db = db
         self.storage = storage
@@ -44,9 +79,14 @@ class JobRunner:
         self.analyzer = analyzer
         self.analysis_max_transcript_chars = analysis_max_transcript_chars
         self.diarizer = diarizer
+        self.ai_reviewer = ai_reviewer
+        self.learning_plan_generator = learning_plan_generator
         self.repo = JobRepository(db)
         self.academic_repo = AcademicRepository(db)
         self.analysis_repo = AnalysisRepository(db)
+        self.ai_review_repo = AIReviewRepository(db)
+        self.assignment_repo = AssignmentRepository(db)
+        self.learning_plan_repo = LearningPlanRepository(db)
         self.recording_repo = RecordingRepository(db)
         self.transcript_repo = TranscriptRepository(db)
 
@@ -91,6 +131,10 @@ class JobRunner:
             return await self._diarize_recording(job)
         if job.kind is JobKind.ANALYZE_LESSON:
             return await self._analyze_lesson(job)
+        if job.kind is JobKind.ANALYZE_SUBMISSION:
+            return await self._analyze_submission(job)
+        if job.kind is JobKind.GENERATE_LEARNING_PLAN:
+            return await self._generate_learning_plan(job)
         raise RuntimeError(f"Unsupported background job kind: {job.kind.value}")
 
     async def _prepare_recording(self, job: BackgroundJob) -> dict[str, object]:
@@ -330,6 +374,233 @@ class JobRunner:
             "model": self.analyzer.model_name,
         }
 
+    async def _analyze_submission(self, job: BackgroundJob) -> dict[str, object]:
+        if self.ai_reviewer is None:
+            raise RuntimeError("An AI submission reviewer is required for this job")
+        submission_id = uuid.UUID(str(job.payload["submission_id"]))
+        submission = await self.assignment_repo.get_submission(submission_id)
+        if not submission or submission.status is not SubmissionStatus.SUBMITTED:
+            raise RuntimeError("The submitted attempt no longer exists")
+        assignment = await self.assignment_repo.get_assignment(submission.assignment_id)
+        student = await self.db.get(User, submission.student_id)
+        if not assignment or not student or student.role is not UserRole.STUDENT:
+            raise RuntimeError("The assignment or student no longer exists")
+        items = await self.assignment_repo.list_items(assignment.id)
+        criteria = await self.assignment_repo.list_criteria(assignment.id)
+        answers = await self.assignment_repo.list_answers(submission.id)
+        attachments = await self.assignment_repo.list_attachments(submission.id)
+        answers_by_item = {answer.item_id: answer for answer in answers}
+        attachments_by_answer: dict[uuid.UUID, list[AIReviewAttachmentContext]] = {}
+        unsupported_attachments: list[str] = []
+        for attachment in attachments:
+            text = self._read_text_attachment(attachment.object_key, attachment.content_type)
+            if text is None:
+                unsupported_attachments.append(attachment.original_filename)
+            if attachment.answer_id is not None:
+                attachments_by_answer.setdefault(attachment.answer_id, []).append(
+                    AIReviewAttachmentContext(
+                        filename=attachment.original_filename,
+                        content_type=attachment.content_type,
+                        text=text,
+                    )
+                )
+        item_contexts: list[AIReviewItemContext] = []
+        for item in items:
+            answer = answers_by_item.get(item.id)
+            if answer is None:
+                raise RuntimeError("The submitted attempt has a missing answer")
+            item_contexts.append(
+                AIReviewItemContext(
+                    id=item.id,
+                    answer_id=answer.id,
+                    item_type=item.item_type.value,
+                    title=item.title,
+                    prompt=item.prompt,
+                    max_score=item.max_score,
+                    reference_answer=item.reference_answer,
+                    answer=answer.content,
+                    attachments=attachments_by_answer.get(answer.id, []),
+                )
+            )
+        context = SubmissionAIReviewContext(
+            assignment_title=assignment.title,
+            assignment_description=assignment.description,
+            assignment_instructions=assignment.instructions,
+            assignment_max_score=assignment.max_score,
+            student_name=student.full_name,
+            attempt_number=submission.attempt_number,
+            items=item_contexts,
+            criteria=[
+                AIReviewCriterionContext(
+                    id=criterion.id,
+                    item_id=criterion.item_id,
+                    title=criterion.title,
+                    description=criterion.description,
+                    guidance=criterion.guidance,
+                    max_score=criterion.max_score,
+                )
+                for criterion in criteria
+            ],
+            unsupported_attachments=unsupported_attachments,
+        )
+        output = await self.ai_reviewer.analyze(context)
+        output = normalize_ai_review_output(output, context)
+        draft = await self.ai_review_repo.get_by_submission(submission.id)
+        if draft is None:
+            draft = AIReviewDraft(
+                submission_id=submission.id,
+                provider=self.ai_reviewer.provider,
+                model_name=self.ai_reviewer.model_name,
+                prompt_version=self.ai_reviewer.prompt_version,
+                summary=output.summary,
+            )
+            self.db.add(draft)
+        draft.provider = self.ai_reviewer.provider
+        draft.model_name = self.ai_reviewer.model_name
+        draft.prompt_version = self.ai_reviewer.prompt_version
+        draft.status = AIReviewStatus.DRAFT
+        draft.summary = output.summary
+        draft.strengths = output.strengths
+        draft.recommendations = output.recommendations
+        draft.limitations = output.limitations
+        draft.applied_at = None
+        draft.applied_by_id = None
+        draft.applied_review_id = None
+        scored = [
+            Decimal(str(item.suggested_score)).quantize(Decimal("0.01"))
+            for item in output.criterion_assessments
+            if item.suggested_score is not None
+        ]
+        draft.suggested_total_score = (
+            sum(scored, Decimal("0"))
+            if len(scored) == len(output.criterion_assessments)
+            else None
+        )
+        await self.db.flush()
+        assessments = [
+            AIReviewCriterionAssessment(
+                ai_review_id=draft.id,
+                criterion_id=item.criterion_id,
+                suggested_score=(
+                    Decimal(str(item.suggested_score)).quantize(Decimal("0.01"))
+                    if item.suggested_score is not None
+                    else None
+                ),
+                confidence=item.confidence,
+                rationale=item.rationale,
+                evidence=item.evidence,
+                needs_review=item.needs_review,
+            )
+            for item in output.criterion_assessments
+        ]
+        findings = [
+            AIReviewFinding(
+                ai_review_id=draft.id,
+                item_id=item.item_id,
+                answer_id=item.answer_id,
+                kind=item.kind,
+                body=item.body,
+                evidence=item.evidence,
+                confidence=item.confidence,
+            )
+            for item in output.findings
+        ]
+        await self.ai_review_repo.replace_children(draft.id, assessments, findings)
+        await self.db.flush()
+        return {
+            "ai_review_id": str(draft.id),
+            "submission_id": str(submission.id),
+            "criterion_assessments_count": len(assessments),
+            "findings_count": len(findings),
+            "model": self.ai_reviewer.model_name,
+        }
+
+    async def _generate_learning_plan(self, job: BackgroundJob) -> dict[str, object]:
+        if self.learning_plan_generator is None:
+            raise RuntimeError("A learning plan generator is required for this job")
+        course_id = uuid.UUID(str(job.payload["course_id"]))
+        student_id = uuid.UUID(str(job.payload["student_id"]))
+        course = await self.academic_repo.get_course(course_id)
+        student = await self.db.get(User, student_id)
+        actor = await self.db.get(User, job.created_by_id) if job.created_by_id else None
+        if not course or not student or student.role is not UserRole.STUDENT:
+            raise RuntimeError("The course or student no longer exists")
+        if actor is None:
+            raise RuntimeError("The learning plan job has no active author")
+        profile = await MasteryService(self.db).get_student_profile(
+            course.id, student.id, actor
+        )
+        known_topics = [item for item in profile.topics if item.mastery_score is not None]
+        if not known_topics:
+            raise RuntimeError("Learning plan generation requires mastery evidence")
+        completed_items = await self.learning_plan_repo.list_completed_titles(
+            course.id, student.id
+        )
+        context = LearningPlanContext(
+            course_title=course.title,
+            student_name=student.full_name,
+            topics=[
+                LearningPlanTopicContext(
+                    id=item.topic_id,
+                    title=item.title,
+                    mastery_score=item.mastery_score,
+                    confidence=item.confidence,
+                    trend=item.trend.value,
+                    needs_attention=item.needs_attention,
+                    evidence_count=item.evidence_count,
+                )
+                for item in known_topics
+                if item.mastery_score is not None
+            ],
+            recommendations=profile.recommendations,
+            completed_items=completed_items,
+        )
+        output = await self.learning_plan_generator.generate(context)
+        output = normalize_learning_plan_output(output, context)
+        await self.learning_plan_repo.archive_drafts(course.id, student.id)
+        plan = LearningPlan(
+            course_id=course.id,
+            student_id=student.id,
+            version=await self.learning_plan_repo.next_version(course.id, student.id),
+            title=output.title,
+            summary=output.summary,
+            objective=output.objective,
+            provider=self.learning_plan_generator.provider,
+            model_name=self.learning_plan_generator.model_name,
+            prompt_version=self.learning_plan_generator.prompt_version,
+            source_snapshot=profile.model_dump(mode="json"),
+            limitations=output.limitations,
+        )
+        self.db.add(plan)
+        await self.db.flush()
+        now = datetime.now(UTC)
+        items = [
+            LearningPlanItem(
+                plan_id=plan.id,
+                topic_id=item.topic_id,
+                kind=LearningPlanItemKind(item.kind),
+                source=LearningPlanItemSource.AI,
+                title=item.title,
+                description=item.description,
+                expected_outcome=item.expected_outcome,
+                priority=LearningPlanPriority(item.priority),
+                estimated_minutes=item.estimated_minutes,
+                due_at=now + timedelta(days=item.target_days),
+                position=position,
+            )
+            for position, item in enumerate(output.items)
+        ]
+        self.db.add_all(items)
+        await self.db.flush()
+        return {
+            "learning_plan_id": str(plan.id),
+            "course_id": str(course.id),
+            "student_id": str(student.id),
+            "version": plan.version,
+            "items_count": len(items),
+            "model": self.learning_plan_generator.model_name,
+        }
+
     async def _handle_failure(self, job_id: uuid.UUID, error: Exception) -> BackgroundJob | None:
         await self.db.rollback()
         job = await self.repo.get(job_id, for_update=True)
@@ -358,6 +629,27 @@ class JobRunner:
             size += len(chunk)
             digest.update(chunk)
         return size, digest.hexdigest()
+
+    def _read_text_attachment(
+        self,
+        object_key: str,
+        content_type: str,
+        *,
+        max_bytes: int = 50_000,
+    ) -> str | None:
+        normalized_type = content_type.partition(";")[0].strip().lower()
+        if not (
+            normalized_type.startswith("text/")
+            or normalized_type in {"application/json", "application/xml"}
+        ):
+            return None
+        data = bytearray()
+        for chunk in self.storage.iter_object(object_key):
+            remaining = max_bytes - len(data)
+            if remaining <= 0:
+                break
+            data.extend(chunk[:remaining])
+        return bytes(data).decode("utf-8", errors="replace")
 
     def _download_to_temporary_file(
         self,

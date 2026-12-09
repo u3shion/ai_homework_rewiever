@@ -14,6 +14,12 @@ from app.models.academic import (
     Subject,
     Topic,
 )
+from app.models.ai_reviews import (
+    AIReviewCriterionAssessment,
+    AIReviewDraft,
+    AIReviewFinding,
+    AIReviewStatus,
+)
 from app.models.analyses import LessonAnalysis, LessonTopicAssessment
 from app.models.assignments import (
     Assignment,
@@ -38,6 +44,15 @@ from app.models.assignments import (
 )
 from app.models.audit_log import AuditLog
 from app.models.jobs import BackgroundJob, JobKind, JobStatus
+from app.models.learning_plans import (
+    LearningPlan,
+    LearningPlanItem,
+    LearningPlanItemKind,
+    LearningPlanItemSource,
+    LearningPlanItemStatus,
+    LearningPlanPriority,
+    LearningPlanStatus,
+)
 from app.models.password_reset import PasswordResetToken
 from app.models.recordings import (
     LessonRecording,
@@ -51,6 +66,10 @@ from app.models.user import User, UserRole
 
 __all__ = [
     "AuditLog",
+    "AIReviewCriterionAssessment",
+    "AIReviewDraft",
+    "AIReviewFinding",
+    "AIReviewStatus",
     "BackgroundJob",
     "Assignment",
     "AssignmentItem",
@@ -76,6 +95,13 @@ __all__ = [
     "JobStatus",
     "LessonRecording",
     "LessonTranscript",
+    "LearningPlan",
+    "LearningPlanItem",
+    "LearningPlanItemKind",
+    "LearningPlanItemSource",
+    "LearningPlanItemStatus",
+    "LearningPlanPriority",
+    "LearningPlanStatus",
     "TranscriptSpeaker",
     "PasswordResetToken",
     "ParticipantRole",

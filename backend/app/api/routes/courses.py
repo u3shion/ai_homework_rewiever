@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Response, status
 
-from app.api.deps import CurrentUser, DbSession, TeacherOrAdminUser
+from app.api.deps import Broker, CurrentUser, DbSession, TeacherOrAdminUser
 from app.schemas.academic import (
     CourseCreate,
     CourseRead,
@@ -12,6 +12,11 @@ from app.schemas.academic import (
     LessonRead,
 )
 from app.schemas.auth import Message
+from app.schemas.jobs import BackgroundJobRead
+from app.schemas.learning_plans import LearningPlanRead
+from app.schemas.mastery import StudentMasteryProfileRead
+from app.services.learning_plans import LearningPlanService
+from app.services.mastery import MasteryService
 from app.services.teaching import TeachingService
 
 router = APIRouter()
@@ -49,6 +54,49 @@ async def list_course_students(
     course_id: uuid.UUID, actor: CurrentUser, db: DbSession
 ) -> list[CourseStudentRead]:
     return await TeachingService(db).list_course_students(course_id, actor)
+
+
+@router.get(
+    "/{course_id}/students/{student_id}/mastery",
+    response_model=StudentMasteryProfileRead,
+)
+async def get_student_mastery(
+    course_id: uuid.UUID,
+    student_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+) -> StudentMasteryProfileRead:
+    return await MasteryService(db).get_student_profile(course_id, student_id, actor)
+
+
+@router.post(
+    "/{course_id}/students/{student_id}/learning-plan/generate",
+    response_model=BackgroundJobRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def generate_student_learning_plan(
+    course_id: uuid.UUID,
+    student_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    broker: Broker,
+) -> BackgroundJobRead:
+    return await LearningPlanService(db, broker).queue_generation(
+        course_id, student_id, actor
+    )
+
+
+@router.get(
+    "/{course_id}/students/{student_id}/learning-plan",
+    response_model=LearningPlanRead,
+)
+async def get_current_student_learning_plan(
+    course_id: uuid.UUID,
+    student_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+) -> LearningPlanRead:
+    return await LearningPlanService(db).get_current(course_id, student_id, actor)
 
 
 @router.post(

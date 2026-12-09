@@ -7,6 +7,7 @@ from app.api.routes import (
     courses,
     health,
     jobs,
+    learning_plans,
     lessons,
     reviews,
     subjects,
@@ -26,3 +27,8 @@ api_router.include_router(assignments.router, prefix="/assignments", tags=["assi
 api_router.include_router(submissions.router, prefix="/submissions", tags=["submissions"])
 api_router.include_router(reviews.router, prefix="/reviews", tags=["reviews"])
 api_router.include_router(jobs.router, prefix="/jobs", tags=["jobs"])
+api_router.include_router(
+    learning_plans.router,
+    prefix="/learning-plans",
+    tags=["learning-plans"],
+)

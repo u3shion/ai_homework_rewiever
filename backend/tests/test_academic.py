@@ -335,6 +335,16 @@ async def test_lesson_audio_recording_requires_consent_and_respects_access(
     assert analysis.json()["topic_assessments"][0]["needs_review"] is True
     assert analysis.json()["transcript_speaker_revision"] == 5
     assert analysis.json()["topic_assessments"][0]["topic_id"] == topic["id"]
+    mastery = await client.get(
+        f"/api/v1/courses/{course['id']}/students/{student.id}/mastery"
+    )
+    assert mastery.status_code == 200, mastery.text
+    profile = mastery.json()
+    assert profile["overall_score"] == 72
+    assert profile["topics"][0]["mastery_score"] == 72
+    assert profile["topics"][0]["lesson_evidence_count"] == 1
+    assert profile["topics"][0]["homework_evidence_count"] == 0
+    assert profile["topics"][0]["evidence"][0]["source"] == "lesson_analysis"
     downloaded = await client.get(
         f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}/download"
     )

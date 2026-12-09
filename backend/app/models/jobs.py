@@ -24,6 +24,8 @@ class JobKind(enum.StrEnum):
     TRANSCRIBE_RECORDING = "transcribe_recording"
     DIARIZE_RECORDING = "diarize_recording"
     ANALYZE_LESSON = "analyze_lesson"
+    ANALYZE_SUBMISSION = "analyze_submission"
+    GENERATE_LEARNING_PLAN = "generate_learning_plan"
 
 
 class JobStatus(enum.StrEnum):
@@ -43,7 +45,13 @@ class BackgroundJob(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     kind: Mapped[JobKind] = mapped_column(
-        Enum(JobKind, name="job_kind", native_enum=False, create_constraint=True),
+        Enum(
+            JobKind,
+            name="job_kind",
+            native_enum=False,
+            create_constraint=True,
+            length=30,
+        ),
         index=True,
     )
     status: Mapped[JobStatus] = mapped_column(

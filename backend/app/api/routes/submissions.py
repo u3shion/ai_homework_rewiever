@@ -5,7 +5,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, File, Form, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import CurrentUser, DbSession, Storage, TeacherOrAdminUser
+from app.api.deps import Broker, CurrentUser, DbSession, Storage, TeacherOrAdminUser
+from app.schemas.ai_reviews import AIReviewDraftRead
 from app.schemas.assignments import (
     AnswerUpsert,
     AttachmentRead,
@@ -15,6 +16,8 @@ from app.schemas.assignments import (
     SubmissionFullDetails,
     SubmissionRead,
 )
+from app.schemas.jobs import BackgroundJobRead
+from app.services.ai_reviews import SubmissionAIReviewService
 from app.services.reviews import ReviewService
 from app.services.submissions import SubmissionService
 
@@ -114,3 +117,35 @@ async def get_submission_review(
     submission_id: uuid.UUID, actor: CurrentUser, db: DbSession
 ) -> ReviewDetails:
     return await ReviewService(db).get_for_submission(submission_id, actor)
+
+
+@router.post(
+    "/{submission_id}/ai-review",
+    response_model=BackgroundJobRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def queue_ai_review(
+    submission_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    broker: Broker,
+) -> BackgroundJobRead:
+    return await SubmissionAIReviewService(db, broker).queue(submission_id, actor)
+
+
+@router.get("/{submission_id}/ai-review", response_model=AIReviewDraftRead)
+async def get_ai_review(
+    submission_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+) -> AIReviewDraftRead:
+    return await SubmissionAIReviewService(db).get_for_view(submission_id, actor)
+
+
+@router.post("/{submission_id}/ai-review/apply", response_model=ReviewDetails)
+async def apply_ai_review(
+    submission_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+) -> ReviewDetails:
+    return await SubmissionAIReviewService(db).apply(submission_id, actor)
