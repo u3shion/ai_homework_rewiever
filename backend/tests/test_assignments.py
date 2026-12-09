@@ -1,3 +1,5 @@
+import hashlib
+
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -246,3 +248,73 @@ async def test_outsider_cannot_read_assignment_or_submission(
     await login(client, outsider.email)
     assert (await client.get(f"/api/v1/assignments/{assignment['id']}")).status_code == 403
     assert (await client.get(f"/api/v1/submissions/{submission['id']}")).status_code == 403
+
+
+async def test_student_uploads_downloads_and_deletes_real_attachment(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _, student, topic, course = await prepare_course(client, db)
+    assignment_response = await client.post(
+        "/api/v1/assignments",
+        json={
+            "course_id": course["id"],
+            "title": "Written solution",
+            "max_score": "5.00",
+            "topic_ids": [topic["id"]],
+        },
+    )
+    assert assignment_response.status_code == 201, assignment_response.text
+    assignment = assignment_response.json()
+    item_response = await client.post(
+        f"/api/v1/assignments/{assignment['id']}/items",
+        json={
+            "item_type": "file",
+            "title": "Attach the solution",
+            "prompt": "Upload a text file with your solution.",
+            "position": 1,
+            "max_score": "5.00",
+        },
+    )
+    assert item_response.status_code == 201, item_response.text
+    item = item_response.json()
+    assert (
+        await client.post(f"/api/v1/assignments/{assignment['id']}/publish", json={})
+    ).status_code == 200
+
+    await logout(client)
+    await login(client, student.email)
+    submission_response = await client.post(f"/api/v1/assignments/{assignment['id']}/submissions")
+    assert submission_response.status_code == 201, submission_response.text
+    submission = submission_response.json()
+    answer_response = await client.put(
+        f"/api/v1/submissions/{submission['id']}/answers/{item['id']}",
+        json={"content": {}},
+    )
+    assert answer_response.status_code == 200, answer_response.text
+    answer = answer_response.json()
+    contents = b"x^2 - 5x + 6 = (x - 2)(x - 3)"
+    upload = await client.post(
+        f"/api/v1/submissions/{submission['id']}/attachments",
+        data={"answer_id": answer["id"]},
+        files={"file": ("solution.txt", contents, "text/plain")},
+    )
+    assert upload.status_code == 201, upload.text
+    attachment = upload.json()
+    assert attachment["size_bytes"] == len(contents)
+    assert attachment["checksum_sha256"] == hashlib.sha256(contents).hexdigest()
+
+    downloaded = await client.get(
+        f"/api/v1/submissions/{submission['id']}/attachments/{attachment['id']}/download"
+    )
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.content == contents
+    assert "solution.txt" in downloaded.headers["content-disposition"]
+
+    deleted = await client.delete(
+        f"/api/v1/submissions/{submission['id']}/attachments/{attachment['id']}"
+    )
+    assert deleted.status_code == 204, deleted.text
+    missing = await client.get(
+        f"/api/v1/submissions/{submission['id']}/attachments/{attachment['id']}/download"
+    )
+    assert missing.status_code == 404

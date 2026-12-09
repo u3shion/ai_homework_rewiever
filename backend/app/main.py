@@ -1,6 +1,10 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.deps import close_job_broker
 from app.api.errors import (
     conflict_handler,
     not_found_handler,
@@ -17,6 +21,12 @@ from app.core.exceptions import (
 )
 
 
+@asynccontextmanager
+async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    yield
+    await close_job_broker()
+
+
 def create_app() -> FastAPI:
     application = FastAPI(
         title=settings.app_name,
@@ -24,13 +34,14 @@ def create_app() -> FastAPI:
         docs_url="/docs" if not settings.is_production else None,
         redoc_url="/redoc" if not settings.is_production else None,
         openapi_url="/openapi.json" if not settings.is_production else None,
+        lifespan=lifespan,
     )
     if settings.allowed_origins:
         application.add_middleware(
             CORSMiddleware,
             allow_origins=settings.allowed_origins,
             allow_credentials=True,
-            allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Content-Type", "X-Requested-With"],
         )
     application.add_exception_handler(ResourceNotFoundError, not_found_handler)

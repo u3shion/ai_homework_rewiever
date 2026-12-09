@@ -6,6 +6,7 @@ from app.api.routes import (
     auth,
     courses,
     health,
+    jobs,
     lessons,
     reviews,
     subjects,
@@ -24,3 +25,4 @@ api_router.include_router(lessons.router, prefix="/lessons", tags=["lessons"])
 api_router.include_router(assignments.router, prefix="/assignments", tags=["assignments"])
 api_router.include_router(submissions.router, prefix="/submissions", tags=["submissions"])
 api_router.include_router(reviews.router, prefix="/reviews", tags=["reviews"])
+api_router.include_router(jobs.router, prefix="/jobs", tags=["jobs"])

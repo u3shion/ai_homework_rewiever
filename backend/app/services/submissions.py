@@ -1,7 +1,6 @@
-import re
 import uuid
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, BinaryIO
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,20 +24,22 @@ from app.models.user import User, UserRole
 from app.repositories.assignments import AssignmentRepository
 from app.schemas.assignments import (
     AnswerUpsert,
-    AttachmentMetadataCreate,
     SubmissionAnswerRead,
     SubmissionFullDetails,
     SubmissionRead,
 )
 from app.services.assignment_access import AssignmentAccess
 from app.services.audit import add_audit_log
+from app.services.uploads import prepare_upload
+from app.storage.base import ObjectStorage
 
 
 class SubmissionService:
-    def __init__(self, db: AsyncSession) -> None:
+    def __init__(self, db: AsyncSession, storage: ObjectStorage | None = None) -> None:
         self.db = db
         self.repo = AssignmentRepository(db)
         self.access = AssignmentAccess(db)
+        self.storage = storage
 
     async def create_draft(self, assignment_id: uuid.UUID, actor: User) -> Submission:
         if actor.role is not UserRole.STUDENT:
@@ -134,36 +135,99 @@ class SubmissionService:
         await self.db.commit()
         return answer
 
-    async def register_attachment(
+    async def upload_attachment(
         self,
         submission_id: uuid.UUID,
-        payload: AttachmentMetadataCreate,
+        *,
+        answer_id: uuid.UUID | None,
+        original_filename: str,
+        content_type: str,
+        file: BinaryIO,
         actor: User,
     ) -> SubmissionAttachment:
+        if self.storage is None:
+            raise RuntimeError("Object storage is required for attachment uploads")
         submission, assignment = await self.access.require_view_submission(submission_id, actor)
         self._require_owned_draft(submission, actor)
-        if payload.answer_id:
-            answer = await self.repo.get_answer_by_id(payload.answer_id)
+        if answer_id:
+            answer = await self.repo.get_answer_by_id(answer_id)
             if not answer or answer.submission_id != submission.id:
                 raise DomainValidationError("Attachment answer must belong to this submission")
-        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", payload.original_filename).strip("._")
-        safe_name = safe_name[:120] or "file"
+        upload = await prepare_upload(
+            file,
+            original_filename=original_filename,
+            content_type=content_type,
+        )
+        object_key = (
+            f"assignments/{assignment.id}/submissions/{submission.id}/"
+            f"{uuid.uuid4()}-{upload.safe_filename}"
+        )
+        await self.storage.put_file(
+            object_key,
+            file,
+            content_type=upload.content_type,
+            checksum_sha256=upload.checksum_sha256,
+        )
         attachment = SubmissionAttachment(
             submission_id=submission.id,
-            answer_id=payload.answer_id,
-            object_key=(
-                f"assignments/{assignment.id}/submissions/{submission.id}/"
-                f"{uuid.uuid4()}-{safe_name}"
-            ),
-            original_filename=payload.original_filename,
-            content_type=payload.content_type,
-            size_bytes=payload.size_bytes,
-            checksum_sha256=payload.checksum_sha256.lower(),
+            answer_id=answer_id,
+            object_key=object_key,
+            original_filename=upload.original_filename,
+            content_type=upload.content_type,
+            size_bytes=upload.size_bytes,
+            checksum_sha256=upload.checksum_sha256,
         )
-        self.db.add(attachment)
-        await self.db.flush()
-        await self.db.commit()
+        try:
+            self.db.add(attachment)
+            await self.db.flush()
+            add_audit_log(
+                self.db,
+                actor_user_id=actor.id,
+                action="submission.attachment_uploaded",
+                target_type="submission_attachment",
+                target_id=str(attachment.id),
+                details={
+                    "submission_id": str(submission.id),
+                    "size_bytes": upload.size_bytes,
+                },
+            )
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            await self.storage.delete_object(object_key)
+            raise
         return attachment
+
+    async def get_attachment(
+        self, submission_id: uuid.UUID, attachment_id: uuid.UUID, actor: User
+    ) -> SubmissionAttachment:
+        await self.access.require_view_submission(submission_id, actor)
+        attachment = await self.repo.get_attachment(attachment_id)
+        if not attachment or attachment.submission_id != submission_id:
+            raise ResourceNotFoundError("Attachment not found")
+        return attachment
+
+    async def delete_attachment(
+        self, submission_id: uuid.UUID, attachment_id: uuid.UUID, actor: User
+    ) -> None:
+        if self.storage is None:
+            raise RuntimeError("Object storage is required for attachment deletion")
+        submission, _ = await self.access.require_view_submission(submission_id, actor)
+        self._require_owned_draft(submission, actor)
+        attachment = await self.repo.get_attachment(attachment_id)
+        if not attachment or attachment.submission_id != submission.id:
+            raise ResourceNotFoundError("Attachment not found")
+        await self.storage.delete_object(attachment.object_key)
+        await self.db.delete(attachment)
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="submission.attachment_deleted",
+            target_type="submission_attachment",
+            target_id=str(attachment.id),
+            details={"submission_id": str(submission.id)},
+        )
+        await self.db.commit()
 
     async def submit(self, submission_id: uuid.UUID, actor: User) -> Submission:
         submission, assignment = await self.access.require_view_submission(submission_id, actor)

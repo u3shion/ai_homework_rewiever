@@ -2,7 +2,11 @@
 
 Backend платформы: пользователи и роли, безопасные cookie-сессии, предметы и темы,
 учебные курсы, зачисления учеников, расписание, план и жизненный цикл занятий,
-домашние задания, версионируемые попытки и ручная проверка по критериям.
+домашние задания, версионируемые попытки, файловые вложения в S3-совместимом хранилище
+и ручная проверка по критериям, запись занятий и локальная транскрибация.
+После транскрибации локальная diarization-модель разделяет говорящих, преподаватель связывает
+технические метки с участниками, а локальная LLM формирует структурированный анализ занятия
+и план обучения.
 
 ## Структура
 
@@ -12,16 +16,22 @@ Backend платформы: пользователи и роли, безопас
 - `app/models` — SQLAlchemy-модели;
 - `app/schemas` — входные и выходные API-контракты;
 - `app/core` — конфигурация и криптографические функции;
+- `app/transcription` — общий интерфейс STT и локальная реализация Faster Whisper;
+- `app/diarization` — контракт разделения говорящих и адаптер pyannote.audio;
+- `app/analysis` — контракт анализа занятия и локальный клиент Ollama;
+- `app/workers` — фоновая обработка записей;
 - `alembic` — версионируемые миграции;
 - `tests` — интеграционные тесты API.
 
 ## Локальный запуск
 
+Нужен Python 3.12–3.14: используемый Faster Whisper runtime пока не поддерживает Python 3.15.
+
 ```bash
 cd backend
 cp .env.example .env
-uv sync --extra dev
-docker compose up -d db
+uv sync --extra dev --extra transcription
+docker compose up -d db minio redis worker
 uv run alembic upgrade head
 uv run python -m app.scripts.create_admin --email admin@example.com --full-name "Administrator"
 uv run uvicorn app.main:app --reload
@@ -60,6 +70,18 @@ uv run uvicorn app.main:app --reload
 - `POST /api/v1/lessons/{lesson_id}/start`
 - `POST /api/v1/lessons/{lesson_id}/complete`
 - `POST /api/v1/lessons/{lesson_id}/cancel`
+- `POST /api/v1/lessons/{lesson_id}/recordings`
+- `GET /api/v1/lessons/{lesson_id}/recordings`
+- `GET /api/v1/lessons/{lesson_id}/recordings/{recording_id}/download`
+- `DELETE /api/v1/lessons/{lesson_id}/recordings/{recording_id}`
+- `POST /api/v1/lessons/{lesson_id}/recordings/{recording_id}/process`
+- `GET /api/v1/lessons/{lesson_id}/recordings/{recording_id}/transcript`
+- `POST /api/v1/lessons/{lesson_id}/recordings/{recording_id}/diarize`
+- `PUT /api/v1/lessons/{lesson_id}/recordings/{recording_id}/transcript/speakers/{speaker_label}`
+- `DELETE /api/v1/lessons/{lesson_id}/recordings/{recording_id}/transcript/speakers/{speaker_label}`
+- `POST /api/v1/lessons/{lesson_id}/students/{student_id}/analysis`
+- `GET /api/v1/lessons/{lesson_id}/students/{student_id}/analysis`
+- `GET /api/v1/jobs/{job_id}`
 - `POST /api/v1/lessons/{lesson_id}/plan-items`
 - `PUT /api/v1/lessons/{lesson_id}/topics/{topic_id}`
 - `PATCH /api/v1/lessons/{lesson_id}/participants/{user_id}/attendance`
@@ -75,6 +97,8 @@ uv run uvicorn app.main:app --reload
 - `GET /api/v1/assignments/{assignment_id}/submissions`
 - `PUT /api/v1/submissions/{submission_id}/answers/{item_id}`
 - `POST /api/v1/submissions/{submission_id}/attachments`
+- `GET /api/v1/submissions/{submission_id}/attachments/{attachment_id}/download`
+- `DELETE /api/v1/submissions/{submission_id}/attachments/{attachment_id}`
 - `POST /api/v1/submissions/{submission_id}/submit`
 - `POST /api/v1/submissions/{submission_id}/review`
 - `PUT /api/v1/reviews/{review_id}/criteria/{criterion_id}`
@@ -100,8 +124,74 @@ uv run uvicorn app.main:app --reload
 либо открывает следующую попытку на доработку. Эталонные ответы и внутренние подсказки
 критериев не попадают в ученический API.
 
-Маршрут регистрации вложения пока сохраняет только метаданные и `storage_key`. Передача
-байтов и выдача временных ссылок будут подключены отдельным модулем объектного хранилища.
+Вложения передаются как `multipart/form-data`, сохраняются в MinIO, проверяются по размеру
+и типу, а в PostgreSQL записываются размер, SHA-256, MIME-тип и ключ объекта. Скачивание
+проходит через API после проверки прав доступа. Удалять вложение ученик может только до
+отправки попытки.
+
+К занятию можно прикрепить одну тестовую аудиозапись. Загрузить или удалить её может
+преподаватель курса либо администратор, а просматривать и скачивать — участники занятия.
+При загрузке требуется явное подтверждение согласия участников на запись. Статусы записи
+отражают весь путь обработки: `uploaded`, `queued`, `processing`, `transcribing`, `ready`,
+`failed`.
+
+Фоновая обработка использует Redis как очередь пробуждения и PostgreSQL как источник
+состояния. Поэтому ожидающие задания восстанавливаются worker-процессом после перезапуска.
+Обработчик скачивает запись из MinIO во временный файл, повторно проверяет размер и SHA-256,
+а затем передаёт её локальному Faster Whisper. В PostgreSQL сохраняются полный текст,
+язык, длительность и сегменты с таймкодами и показателями уверенности. Временный файл
+удаляется после обработки. Таблица задач хранит статус, результат, число попыток и последнюю
+ошибку. Worker запускается сервисом `worker` из Docker Compose.
+
+По умолчанию используется модель `small`, CPU и квантование `int8`, что подходит для
+MacBook Air M1 и MVP на одной записи. На первом запуске worker скачает модель и сохранит её
+в Docker-томе `edulens_models`; последующие запуски используют кэш. Выбор модели, языка,
+устройства и типа вычислений задаётся переменными `EDULENS_TRANSCRIPTION_*` в `.env`.
+
+Разделение говорящих выполняет локальная модель
+`pyannote/speaker-diarization-community-1`. Перед первым запуском нужно принять условия
+модели на Hugging Face и добавить read-token в `.env`:
+
+```dotenv
+EDULENS_HUGGINGFACE_TOKEN=hf_...
+```
+
+После фоновой задачи сегменты получают метки `SPEAKER_00`, `SPEAKER_01` и т. п. Эти метки
+не являются именами: преподаватель назначает каждой метке участника через API. Любое новое
+назначение увеличивает `speaker_revision`, поэтому следующий анализ получает новый ключ
+идемпотентности и не возвращает устаревший результат. По умолчанию модель ищет от одного до
+двух говорящих; пределы задаются `EDULENS_DIARIZATION_MIN_SPEAKERS` и
+`EDULENS_DIARIZATION_MAX_SPEAKERS`.
+
+Анализ транскрипта выполняется локально через Ollama и модель `qwen3:4b`. Модель получает
+название занятия, имя ученика, связанные темы и транскрипт с таймкодами, а возвращает JSON
+по строгой схеме: содержание, сильные стороны, трудности с доказательствами, распределение
+времени, оценки усвоения тем, рекомендации и план обучения. Установить модель можно так:
+
+Если в записи недостаточно персональных доказательств, оценка темы сохраняется как
+`mastery_score: null`, а не как искусственный ноль. Поле `confidence` показывает надёжность
+вывода; для неизвестной оценки оно автоматически ограничивается значением `0.25`, а тема
+помечается `needs_review: true`. Это позволяет интерфейсу честно отделять «не усвоил» от
+«пока нельзя оценить».
+
+```bash
+brew install ollama
+brew services start ollama
+ollama pull qwen3:4b
+```
+
+Worker в Docker обращается к нативному Ollama через `host.docker.internal:11434`, чтобы на
+Mac использовалось аппаратное ускорение. Контекст по умолчанию увеличен до 16K токенов через
+`EDULENS_OLLAMA_CONTEXT_LENGTH`, чтобы JSON-схема и транскрипт урока не обрезались. Поскольку
+текущий транскрипт ещё не содержит меток
+говорящих или их назначения участникам, персональные выводы получают пониженную уверенность
+и явное ограничение. После назначения всех найденных спикеров анализ может формировать
+персональные сильные стороны, трудности и оценки усвоения.
+
+Локальная консоль MinIO доступна по адресу `http://localhost:9101`. S3 API использует порт
+`9100`. Логин и пароль задаются
+переменными `EDULENS_STORAGE_ACCESS_KEY` и `EDULENS_STORAGE_SECRET_KEY`.
+Redis доступен локально на порту `6380`.
 
 ## Проверки
 

@@ -166,6 +166,9 @@ class AssignmentRepository:
         )
         return list(result)
 
+    async def get_attachment(self, attachment_id: uuid.UUID) -> SubmissionAttachment | None:
+        return await self.db.get(SubmissionAttachment, attachment_id)
+
     async def get_review(self, review_id: uuid.UUID) -> Review | None:
         return await self.db.get(Review, review_id)
 

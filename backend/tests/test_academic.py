@@ -1,9 +1,11 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User, UserRole
+from app.services.job_runner import JobRunner
 from tests.factories import create_user
 
 
@@ -183,6 +185,168 @@ async def test_lesson_snapshot_details_and_lifecycle(client: AsyncClient, db: As
     assert completed.status_code == 200
     assert completed.json()["status"] == "completed"
     assert completed.json()["actual_ended_at"] is not None
+
+
+async def test_lesson_audio_recording_requires_consent_and_respects_access(
+    client: AsyncClient, db: AsyncSession, storage, broker, transcriber, diarizer, analyzer
+) -> None:
+    teacher, student, subject, course = await prepare_admin_course(client, db)
+    topic_response = await client.post(
+        f"/api/v1/subjects/{subject['id']}/topics",
+        json={"title": "Квадратные уравнения", "position": 1},
+    )
+    assert topic_response.status_code == 201, topic_response.text
+    topic = topic_response.json()
+    start = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+    lesson_response = await client.post(
+        f"/api/v1/courses/{course['id']}/lessons",
+        json={
+            "title": "Recorded lesson",
+            "scheduled_start_at": start.isoformat(),
+            "scheduled_end_at": (start + timedelta(hours=1)).isoformat(),
+            "topic_ids": [topic["id"]],
+        },
+    )
+    assert lesson_response.status_code == 201, lesson_response.text
+    lesson = lesson_response.json()
+    audio = b"ID3-test-audio-payload"
+
+    declined = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/recordings",
+        data={"consent_confirmed": "false", "duration_seconds": "60"},
+        files={"file": ("lesson.mp3", audio, "audio/mpeg")},
+    )
+    assert declined.status_code == 400, declined.text
+
+    uploaded = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/recordings",
+        data={"consent_confirmed": "true", "duration_seconds": "60"},
+        files={"file": ("lesson.mp3", audio, "audio/mpeg")},
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    recording = uploaded.json()
+    assert recording["status"] == "uploaded"
+    assert recording["duration_seconds"] == 60
+    duplicate = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/recordings",
+        data={"consent_confirmed": "true"},
+        files={"file": ("other.mp3", audio, "audio/mpeg")},
+    )
+    assert duplicate.status_code == 409, duplicate.text
+
+    queued = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}/process"
+    )
+    assert queued.status_code == 202, queued.text
+    job = queued.json()
+    assert job["status"] == "queued"
+    assert broker.job_ids == [uuid.UUID(job["id"])]
+    processed = await JobRunner(db, storage, broker, transcriber).run(uuid.UUID(job["id"]))
+    assert processed is not None
+    assert processed.status.value == "succeeded"
+    job_status = await client.get(f"/api/v1/jobs/{job['id']}")
+    assert job_status.status_code == 200, job_status.text
+    assert job_status.json()["result"]["segments_count"] == 2
+    assert transcriber.received_audio == audio
+
+    queued_diarization = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}/diarize"
+    )
+    assert queued_diarization.status_code == 202, queued_diarization.text
+    diarization_job = queued_diarization.json()
+    diarized = await JobRunner(
+        db, storage, broker, transcriber, diarizer=diarizer
+    ).run(uuid.UUID(diarization_job["id"]))
+    assert diarized is not None
+    assert diarized.status.value == "succeeded"
+    assert diarized.result["speaker_count"] == 2
+    assert diarizer.received_audio == audio
+
+    teacher_speaker = await client.put(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}"
+        f"/transcript/speakers/SPEAKER_00",
+        json={"user_id": str(teacher.id)},
+    )
+    assert teacher_speaker.status_code == 200, teacher_speaker.text
+    removed_speaker = await client.delete(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}"
+        f"/transcript/speakers/SPEAKER_00"
+    )
+    assert removed_speaker.status_code == 200, removed_speaker.text
+    assert removed_speaker.json()["speakers"][0]["user_id"] is None
+    teacher_speaker = await client.put(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}"
+        f"/transcript/speakers/SPEAKER_00",
+        json={"user_id": str(teacher.id)},
+    )
+    assert teacher_speaker.status_code == 200, teacher_speaker.text
+    student_speaker = await client.put(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}"
+        f"/transcript/speakers/SPEAKER_01",
+        json={"user_id": str(student.id)},
+    )
+    assert student_speaker.status_code == 200, student_speaker.text
+    assert student_speaker.json()["speaker_revision"] == 5
+
+    queued_analysis = await client.post(
+        f"/api/v1/lessons/{lesson['id']}/students/{student.id}/analysis"
+    )
+    assert queued_analysis.status_code == 202, queued_analysis.text
+    analysis_job = queued_analysis.json()
+    analyzed = await JobRunner(db, storage, broker, transcriber, analyzer).run(
+        uuid.UUID(analysis_job["id"])
+    )
+    assert analyzed is not None
+    assert analyzed.status.value == "succeeded"
+    assert analyzer.context is not None
+    assert analyzer.context.topics[0].id == uuid.UUID(topic["id"])
+    assert analyzer.context.transcript_has_speaker_labels is True
+    assert "Anna Teacher:" in analyzer.context.transcript
+    assert "Mikhail Student:" in analyzer.context.transcript
+
+    await logout(client)
+    await login(client, student.email)
+    listing = await client.get(f"/api/v1/lessons/{lesson['id']}/recordings")
+    assert listing.status_code == 200, listing.text
+    assert [item["id"] for item in listing.json()] == [recording["id"]]
+    assert listing.json()[0]["status"] == "ready"
+    transcript = await client.get(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}/transcript"
+    )
+    assert transcript.status_code == 200, transcript.text
+    assert transcript.json()["text"] == (
+        "Сегодня решаем квадратные уравнения. Сначала найду дискриминант."
+    )
+    assert transcript.json()["segments"][0]["start"] == 0.0
+    assert transcript.json()["segments"][0]["speaker_label"] == "SPEAKER_00"
+    assert transcript.json()["segments"][1]["speaker_label"] == "SPEAKER_01"
+    assert {speaker["display_name"] for speaker in transcript.json()["speakers"]} == {
+        "Anna Teacher",
+        "Mikhail Student",
+    }
+    assert transcript.json()["provider"] == "fake-whisper"
+    analysis = await client.get(
+        f"/api/v1/lessons/{lesson['id']}/students/{student.id}/analysis"
+    )
+    assert analysis.status_code == 200, analysis.text
+    assert analysis.json()["summary"] == "Ученик тренировался решать квадратные уравнения."
+    assert analysis.json()["topic_assessments"][0]["mastery_score"] == 72
+    assert analysis.json()["topic_assessments"][0]["confidence"] == 0.5
+    assert analysis.json()["topic_assessments"][0]["needs_review"] is True
+    assert analysis.json()["transcript_speaker_revision"] == 5
+    assert analysis.json()["topic_assessments"][0]["topic_id"] == topic["id"]
+    downloaded = await client.get(
+        f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}/download"
+    )
+    assert downloaded.status_code == 200, downloaded.text
+    assert downloaded.content == audio
+    forbidden = await client.delete(f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}")
+    assert forbidden.status_code == 403
+
+    await logout(client)
+    await login(client, teacher.email)
+    deleted = await client.delete(f"/api/v1/lessons/{lesson['id']}/recordings/{recording['id']}")
+    assert deleted.status_code == 204, deleted.text
 
 
 async def test_lesson_schedule_is_filtered_by_participant(

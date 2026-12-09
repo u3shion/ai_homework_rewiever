@@ -1,9 +1,12 @@
 import uuid
 from datetime import datetime
+from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, File, Form, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 
-from app.api.deps import CurrentUser, DbSession, TeacherOrAdminUser
+from app.api.deps import Broker, CurrentUser, DbSession, Storage, TeacherOrAdminUser
 from app.schemas.academic import (
     AttendanceUpdate,
     LessonDetails,
@@ -14,8 +17,19 @@ from app.schemas.academic import (
     LessonTopicLink,
     LessonUpdate,
 )
+from app.schemas.analyses import LessonAnalysisRead
 from app.schemas.auth import Message
+from app.schemas.jobs import BackgroundJobRead
+from app.schemas.recordings import LessonRecordingRead
+from app.schemas.transcripts import (
+    LessonTranscriptRead,
+    TranscriptSpeakerAssignment,
+)
+from app.services.analyses import LessonAnalysisService
+from app.services.jobs import JobService
+from app.services.recordings import RecordingService
 from app.services.teaching import TeachingService
+from app.services.transcripts import TranscriptService
 
 router = APIRouter()
 
@@ -128,3 +142,170 @@ async def update_attendance(
         lesson_id, user_id, payload.attendance_status, actor
     )
     return Message(message="Attendance updated")
+
+
+@router.post(
+    "/{lesson_id}/recordings",
+    response_model=LessonRecordingRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_recording(
+    lesson_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    storage: Storage,
+    file: Annotated[UploadFile, File(description="Audio recording")],
+    consent_confirmed: Annotated[bool, Form()],
+    duration_seconds: Annotated[int | None, Form(ge=1)] = None,
+) -> LessonRecordingRead:
+    return await RecordingService(db, storage).upload(
+        lesson_id,
+        original_filename=file.filename or "recording",
+        content_type=file.content_type or "application/octet-stream",
+        file=file.file,
+        duration_seconds=duration_seconds,
+        consent_confirmed=consent_confirmed,
+        actor=actor,
+    )
+
+
+@router.get("/{lesson_id}/recordings", response_model=list[LessonRecordingRead])
+async def list_recordings(
+    lesson_id: uuid.UUID, actor: CurrentUser, db: DbSession
+) -> list[LessonRecordingRead]:
+    return await RecordingService(db).list_for_lesson(lesson_id, actor)
+
+
+@router.get("/{lesson_id}/recordings/{recording_id}/download")
+async def download_recording(
+    lesson_id: uuid.UUID,
+    recording_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+) -> StreamingResponse:
+    recording = await RecordingService(db).get_for_view(lesson_id, recording_id, actor)
+    encoded_filename = quote(recording.original_filename)
+    return StreamingResponse(
+        storage.iter_object(recording.object_key),
+        media_type=recording.content_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
+
+
+@router.delete("/{lesson_id}/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_recording(
+    lesson_id: uuid.UUID,
+    recording_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    storage: Storage,
+) -> Response:
+    await RecordingService(db, storage).delete(lesson_id, recording_id, actor)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{lesson_id}/recordings/{recording_id}/process",
+    response_model=BackgroundJobRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def queue_recording_processing(
+    lesson_id: uuid.UUID,
+    recording_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    broker: Broker,
+) -> BackgroundJobRead:
+    return await JobService(db, broker).queue_recording_processing(lesson_id, recording_id, actor)
+
+
+@router.get(
+    "/{lesson_id}/recordings/{recording_id}/transcript",
+    response_model=LessonTranscriptRead,
+)
+async def get_recording_transcript(
+    lesson_id: uuid.UUID,
+    recording_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+) -> LessonTranscriptRead:
+    return await TranscriptService(db).get_for_view(lesson_id, recording_id, actor)
+
+
+@router.post(
+    "/{lesson_id}/recordings/{recording_id}/diarize",
+    response_model=BackgroundJobRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def queue_recording_diarization(
+    lesson_id: uuid.UUID,
+    recording_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    broker: Broker,
+) -> BackgroundJobRead:
+    return await JobService(db, broker).queue_recording_diarization(
+        lesson_id, recording_id, actor
+    )
+
+
+@router.put(
+    "/{lesson_id}/recordings/{recording_id}/transcript/speakers/{speaker_label}",
+    response_model=LessonTranscriptRead,
+)
+async def assign_transcript_speaker(
+    lesson_id: uuid.UUID,
+    recording_id: uuid.UUID,
+    speaker_label: str,
+    payload: TranscriptSpeakerAssignment,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+) -> LessonTranscriptRead:
+    return await TranscriptService(db).assign_speaker(
+        lesson_id, recording_id, speaker_label, payload, actor
+    )
+
+
+@router.delete(
+    "/{lesson_id}/recordings/{recording_id}/transcript/speakers/{speaker_label}",
+    response_model=LessonTranscriptRead,
+)
+async def unassign_transcript_speaker(
+    lesson_id: uuid.UUID,
+    recording_id: uuid.UUID,
+    speaker_label: str,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+) -> LessonTranscriptRead:
+    return await TranscriptService(db).unassign_speaker(
+        lesson_id, recording_id, speaker_label, actor
+    )
+
+
+@router.post(
+    "/{lesson_id}/students/{student_id}/analysis",
+    response_model=BackgroundJobRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def queue_lesson_analysis(
+    lesson_id: uuid.UUID,
+    student_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    broker: Broker,
+) -> BackgroundJobRead:
+    return await LessonAnalysisService(db, broker).queue(lesson_id, student_id, actor)
+
+
+@router.get(
+    "/{lesson_id}/students/{student_id}/analysis",
+    response_model=LessonAnalysisRead,
+)
+async def get_lesson_analysis(
+    lesson_id: uuid.UUID,
+    student_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+) -> LessonAnalysisRead:
+    return await LessonAnalysisService(db).get_for_view(lesson_id, student_id, actor)

@@ -1,11 +1,13 @@
 import uuid
+from typing import Annotated
+from urllib.parse import quote
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, File, Form, Response, UploadFile, status
+from fastapi.responses import StreamingResponse
 
-from app.api.deps import CurrentUser, DbSession, TeacherOrAdminUser
+from app.api.deps import CurrentUser, DbSession, Storage, TeacherOrAdminUser
 from app.schemas.assignments import (
     AnswerUpsert,
-    AttachmentMetadataCreate,
     AttachmentRead,
     ReviewDetails,
     ReviewRead,
@@ -44,11 +46,51 @@ async def upsert_answer(
 )
 async def register_attachment(
     submission_id: uuid.UUID,
-    payload: AttachmentMetadataCreate,
     actor: CurrentUser,
     db: DbSession,
+    storage: Storage,
+    file: Annotated[UploadFile, File(description="File contents")],
+    answer_id: Annotated[uuid.UUID | None, Form()] = None,
 ) -> AttachmentRead:
-    return await SubmissionService(db).register_attachment(submission_id, payload, actor)
+    return await SubmissionService(db, storage).upload_attachment(
+        submission_id,
+        answer_id=answer_id,
+        original_filename=file.filename or "file",
+        content_type=file.content_type or "application/octet-stream",
+        file=file.file,
+        actor=actor,
+    )
+
+
+@router.get("/{submission_id}/attachments/{attachment_id}/download")
+async def download_attachment(
+    submission_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+) -> StreamingResponse:
+    attachment = await SubmissionService(db).get_attachment(submission_id, attachment_id, actor)
+    encoded_filename = quote(attachment.original_filename)
+    return StreamingResponse(
+        storage.iter_object(attachment.object_key),
+        media_type=attachment.content_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{encoded_filename}"},
+    )
+
+
+@router.delete(
+    "/{submission_id}/attachments/{attachment_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_attachment(
+    submission_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+    storage: Storage,
+) -> Response:
+    await SubmissionService(db, storage).delete_attachment(submission_id, attachment_id, actor)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/{submission_id}/submit", response_model=SubmissionRead)

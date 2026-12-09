@@ -1,4 +1,5 @@
 from collections.abc import Callable, Coroutine
+from functools import lru_cache
 from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request, status
@@ -7,9 +8,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.user import User, UserRole
+from app.queue.base import JobBroker
+from app.queue.redis import RedisJobBroker
 from app.services.identity import AuthContext, IdentityService
+from app.storage.base import ObjectStorage
+from app.storage.s3 import S3ObjectStorage
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
+
+
+@lru_cache
+def get_object_storage() -> ObjectStorage:
+    return S3ObjectStorage.from_settings(settings)
+
+
+Storage = Annotated[ObjectStorage, Depends(get_object_storage)]
+
+
+@lru_cache
+def get_job_broker() -> JobBroker:
+    return RedisJobBroker(settings.redis_url, settings.job_queue_name)
+
+
+async def close_job_broker() -> None:
+    if get_job_broker.cache_info().currsize:
+        await get_job_broker().close()
+        get_job_broker.cache_clear()
+
+
+Broker = Annotated[JobBroker, Depends(get_job_broker)]
 
 
 async def get_auth_context(request: Request, db: DbSession) -> AuthContext:
