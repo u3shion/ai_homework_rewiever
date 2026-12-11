@@ -19,6 +19,7 @@ async def test_learning_plan_generation_edit_publish_and_progress(
     storage,
     broker,
     learning_plan_generator,
+    practice_assignment_generator,
 ) -> None:
     teacher, student, topic, course = await prepare_course(client, db)
     assignment, item, criterion = await create_published_assignment(
@@ -128,8 +129,49 @@ async def test_learning_plan_generation_edit_publish_and_progress(
     )
     assert immutable.status_code == 409
 
+    queued_assignment = await client.post(
+        f"/api/v1/learning-plans/{draft['id']}/items/"
+        f"{first_item['id']}/generate-assignment"
+    )
+    assert queued_assignment.status_code == 202, queued_assignment.text
+    assignment_job = await JobRunner(
+        db,
+        storage,
+        broker,
+        practice_assignment_generator=practice_assignment_generator,
+    ).run(uuid.UUID(queued_assignment.json()["id"]))
+    assert assignment_job is not None
+    assert assignment_job.status.value == "succeeded"
+    assert practice_assignment_generator.context is not None
+    assert practice_assignment_generator.context.mastery_score == 40
+    assignment_id = assignment_job.result["assignment_id"]
+    generated = await client.get(f"/api/v1/assignments/{assignment_id}/authoring")
+    assert generated.status_code == 200, generated.text
+    assignment = generated.json()
+    assert assignment["status"] == "draft"
+    assert assignment["target_student_id"] == str(student.id)
+    assert assignment["source_learning_plan_item_id"] == first_item["id"]
+    assert len(assignment["items"]) == 2
+    assert len(assignment["criteria"]) == 3
+    assert assignment["max_score"] == "10.00"
+    wrong_target = await client.post(
+        f"/api/v1/assignments/{assignment_id}/publish",
+        json={"student_ids": []},
+    )
+    assert wrong_target.status_code == 400
+    published_assignment = await client.post(
+        f"/api/v1/assignments/{assignment_id}/publish", json={}
+    )
+    assert published_assignment.status_code == 200, published_assignment.text
+    recipients = await client.get(f"/api/v1/assignments/{assignment_id}/authoring")
+    assert [item["student"]["id"] for item in recipients.json()["recipients"]] == [
+        str(student.id)
+    ]
+
     await logout(client)
     await login(client, student.email)
+    visible_assignment = await client.get(f"/api/v1/assignments/{assignment_id}")
+    assert visible_assignment.status_code == 200, visible_assignment.text
     visible = await client.get(
         f"/api/v1/courses/{course['id']}/students/{student.id}/learning-plan"
     )

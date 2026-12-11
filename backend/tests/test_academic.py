@@ -187,6 +187,49 @@ async def test_lesson_snapshot_details_and_lifecycle(client: AsyncClient, db: As
     assert completed.json()["actual_ended_at"] is not None
 
 
+async def test_lesson_livekit_room_is_created_once_and_participants_receive_tokens(
+    client: AsyncClient,
+    db: AsyncSession,
+    video_call_gateway,
+) -> None:
+    _, student, _, course = await prepare_admin_course(client, db)
+    start = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
+    lesson_response = await client.post(
+        f"/api/v1/courses/{course['id']}/lessons",
+        json={
+            "title": "LiveKit lesson",
+            "scheduled_start_at": start.isoformat(),
+            "scheduled_end_at": (start + timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert lesson_response.status_code == 201, lesson_response.text
+    lesson_id = lesson_response.json()["id"]
+
+    first = await client.post(f"/api/v1/lessons/{lesson_id}/video-call")
+    second = await client.post(f"/api/v1/lessons/{lesson_id}/video-call")
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert first.json() == second.json()
+    assert first.json()["provider"] == "livekit"
+    assert first.json()["join_url"] == "ws://livekit.test:7880"
+    assert first.json()["external_id"] == f"lesson-{lesson_id}"
+
+    await logout(client)
+    await login(client, student.email)
+    details = await client.get(f"/api/v1/lessons/{lesson_id}")
+    assert details.status_code == 200, details.text
+    assert details.json()["video_call"] == first.json()
+    token = await client.post(f"/api/v1/lessons/{lesson_id}/video-call/token")
+    assert token.status_code == 200, token.text
+    assert token.json()["provider"] == "livekit"
+    assert token.json()["server_url"] == "ws://livekit.test:7880"
+    assert token.json()["room_name"] == f"lesson-{lesson_id}"
+    assert token.json()["token"].startswith(f"token:lesson-{lesson_id}:")
+    assert video_call_gateway.token_count == 1
+    forbidden = await client.post(f"/api/v1/lessons/{lesson_id}/video-call")
+    assert forbidden.status_code == 403
+
+
 async def test_lesson_audio_recording_requires_consent_and_respects_access(
     client: AsyncClient, db: AsyncSession, storage, broker, transcriber, diarizer, analyzer
 ) -> None:

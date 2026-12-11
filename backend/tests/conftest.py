@@ -25,7 +25,7 @@ from app.analysis.schemas import (
     TimeAllocation,
     TopicAssessmentOutput,
 )
-from app.api.deps import get_job_broker, get_object_storage
+from app.api.deps import get_job_broker, get_object_storage, get_video_call_gateway
 from app.db.base import Base
 from app.db.session import get_db
 from app.diarization.base import DiarizationResult, SpeakerTurn
@@ -33,6 +33,12 @@ from app.learning_plan.base import LearningPlanContext
 from app.learning_plan.schemas import LearningPlanItemOutput, LearningPlanOutput
 from app.main import app
 from app.models.assignments import ReviewCommentKind
+from app.practice_assignment.base import PracticeAssignmentContext
+from app.practice_assignment.schemas import (
+    PracticeAssignmentOutput,
+    PracticeCriterionOutput,
+    PracticeItemOutput,
+)
 from app.transcription.base import TranscriptionResult, TranscriptSegment
 
 
@@ -74,6 +80,27 @@ class InMemoryJobBroker:
 
     async def close(self) -> None:
         return None
+
+
+class FakeVideoCallGateway:
+    provider = "livekit"
+    server_url = "ws://livekit.test:7880"
+
+    def __init__(self) -> None:
+        self.token_count = 0
+
+    def room_name(self, lesson_id: uuid.UUID) -> str:
+        return f"lesson-{lesson_id}"
+
+    def create_join_token(
+        self,
+        *,
+        room_name: str,
+        identity: str,
+        display_name: str,
+    ) -> str:
+        self.token_count += 1
+        return f"token:{room_name}:{identity}:{display_name}"
 
 
 class FakeTranscriber:
@@ -263,6 +290,68 @@ class FakeLearningPlanGenerator:
         )
 
 
+class FakePracticeAssignmentGenerator:
+    provider = "fake-llm"
+    model_name = "test-practice-assignment-model"
+    prompt_version = "practice-assignment-test-v1"
+
+    def __init__(self) -> None:
+        self.context: PracticeAssignmentContext | None = None
+
+    async def generate(
+        self, context: PracticeAssignmentContext
+    ) -> PracticeAssignmentOutput:
+        self.context = context
+        return PracticeAssignmentOutput(
+            title="Дополнительная практика по квадратным уравнениям",
+            description="Короткая персональная тренировка по слабой теме.",
+            instructions="Реши задания и запиши основные шаги.",
+            due_in_days=4,
+            max_attempts=2,
+            items=[
+                PracticeItemOutput(
+                    item_type="text",
+                    title="Решение уравнения",
+                    prompt="Реши x² − 7x + 12 = 0 и проверь корни.",
+                    max_score=6,
+                    reference_answer="D = 1, x = 3 и x = 4; оба корня проходят проверку.",
+                    criteria=[
+                        PracticeCriterionOutput(
+                            title="Метод решения",
+                            description="Корректно вычислен дискриминант и найдены корни.",
+                            guidance="Проверь вычисления и оба корня.",
+                            max_score=4,
+                        ),
+                        PracticeCriterionOutput(
+                            title="Проверка",
+                            description="Выполнена проверка подстановкой.",
+                            guidance="Проверка должна быть показана явно.",
+                            max_score=2,
+                        ),
+                    ],
+                ),
+                PracticeItemOutput(
+                    item_type="test",
+                    title="Дискриминант",
+                    prompt="Чему равен дискриминант уравнения x² − 5x + 6 = 0?",
+                    max_score=4,
+                    options=["1", "5", "6", "25"],
+                    correct_option_index=0,
+                    reference_answer="D = 1.",
+                    criteria=[
+                        PracticeCriterionOutput(
+                            title="Правильный ответ",
+                            description="Выбрано верное значение дискриминанта.",
+                            guidance="Проверь вычисление b² − 4ac.",
+                            max_score=4,
+                        )
+                    ],
+                ),
+            ],
+            limitations=[],
+        )
+
+
 test_engine = create_async_engine(
     "sqlite+aiosqlite://",
     connect_args={"check_same_thread": False},
@@ -321,10 +410,21 @@ def learning_plan_generator() -> FakeLearningPlanGenerator:
     return FakeLearningPlanGenerator()
 
 
+@pytest.fixture
+def practice_assignment_generator() -> FakePracticeAssignmentGenerator:
+    return FakePracticeAssignmentGenerator()
+
+
+@pytest.fixture
+def video_call_gateway() -> FakeVideoCallGateway:
+    return FakeVideoCallGateway()
+
+
 @pytest_asyncio.fixture
 async def client(
     storage: InMemoryObjectStorage,
     broker: InMemoryJobBroker,
+    video_call_gateway: FakeVideoCallGateway,
 ) -> AsyncIterator[AsyncClient]:
     async def override_get_db() -> AsyncIterator[AsyncSession]:
         async with TestSessionFactory() as session:
@@ -333,6 +433,7 @@ async def client(
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_object_storage] = lambda: storage
     app.dependency_overrides[get_job_broker] = lambda: broker
+    app.dependency_overrides[get_video_call_gateway] = lambda: video_call_gateway
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://testserver"
     ) as test_client:
