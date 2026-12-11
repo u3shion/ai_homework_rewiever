@@ -6,7 +6,14 @@ from urllib.parse import quote
 from fastapi import APIRouter, File, Form, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import Broker, CurrentUser, DbSession, Storage, TeacherOrAdminUser
+from app.api.deps import (
+    Broker,
+    CurrentUser,
+    DbSession,
+    Storage,
+    TeacherOrAdminUser,
+    VideoCalls,
+)
 from app.schemas.academic import (
     AttendanceUpdate,
     LessonDetails,
@@ -16,6 +23,8 @@ from app.schemas.academic import (
     LessonRead,
     LessonTopicLink,
     LessonUpdate,
+    LessonVideoCallRead,
+    LessonVideoCallTokenRead,
 )
 from app.schemas.analyses import LessonAnalysisRead
 from app.schemas.auth import Message
@@ -80,6 +89,33 @@ async def cancel_lesson(
     lesson_id: uuid.UUID, actor: TeacherOrAdminUser, db: DbSession
 ) -> LessonRead:
     return await TeachingService(db).cancel_lesson(lesson_id, actor)
+
+
+@router.post(
+    "/{lesson_id}/video-call",
+    response_model=LessonVideoCallRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_video_call(
+    lesson_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    gateway: VideoCalls,
+) -> LessonVideoCallRead:
+    return await TeachingService(db).create_video_call(lesson_id, actor, gateway)
+
+
+@router.post(
+    "/{lesson_id}/video-call/token",
+    response_model=LessonVideoCallTokenRead,
+)
+async def create_video_call_token(
+    lesson_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+    gateway: VideoCalls,
+) -> LessonVideoCallTokenRead:
+    return await TeachingService(db).create_video_call_token(lesson_id, actor, gateway)
 
 
 @router.post(

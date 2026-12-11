@@ -189,6 +189,10 @@ class Lesson(Base):
         server_default=LessonStatus.SCHEDULED.name,
         index=True,
     )
+    video_call_provider: Mapped[str | None] = mapped_column(String(32))
+    video_call_external_id: Mapped[str | None] = mapped_column(String(128))
+    video_call_join_url: Mapped[str | None] = mapped_column(String(2048))
+    video_call_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

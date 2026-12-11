@@ -196,6 +196,20 @@ class LessonParticipantRead(BaseModel):
     attendance_status: AttendanceStatus
 
 
+class LessonVideoCallRead(BaseModel):
+    provider: str
+    external_id: str
+    join_url: str
+    created_at: datetime
+
+
+class LessonVideoCallTokenRead(BaseModel):
+    provider: str
+    server_url: str
+    room_name: str
+    token: str
+
+
 class AttendanceUpdate(BaseModel):
     attendance_status: AttendanceStatus
 
@@ -204,3 +218,4 @@ class LessonDetails(LessonRead):
     plan_items: list[LessonPlanItemRead]
     topics: list[LessonTopicRead]
     participants: list[LessonParticipantRead]
+    video_call: LessonVideoCallRead | None

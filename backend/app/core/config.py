@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,7 +21,11 @@ class Settings(BaseSettings):
     session_cookie_name: str = "edulens_session"
     session_ttl_days: int = Field(default=14, ge=1, le=90)
     session_secure_cookie: bool = False
-    allowed_origins: list[str] = ["http://localhost:3000", "http://localhost:5500"]
+    allowed_origins: list[str] = [
+        "http://localhost:3001",
+        "http://127.0.0.1:3001",
+        "http://localhost:5500",
+    ]
 
     password_reset_ttl_minutes: int = Field(default=30, ge=5, le=1440)
     expose_reset_token_in_response: bool = False
@@ -66,6 +70,13 @@ class Settings(BaseSettings):
     ollama_context_length: int = Field(default=16_384, ge=4096, le=262_144)
     ollama_max_output_tokens: int = Field(default=2048, ge=256, le=8192)
     analysis_max_transcript_chars: int = Field(default=60_000, ge=1000, le=500_000)
+    max_board_state_bytes: int = Field(default=2 * 1024 * 1024, ge=1024)
+    board_revision_limit: int = Field(default=50, ge=2, le=500)
+
+    livekit_url: str = "ws://localhost:7880"
+    livekit_api_key: str = "devkey"
+    livekit_api_secret: SecretStr = SecretStr("edulens-local-livekit-secret-change-me")
+    livekit_token_ttl_minutes: int = Field(default=120, ge=5, le=1440)
 
     @model_validator(mode="after")
     def validate_diarization_speaker_limits(self) -> "Settings":

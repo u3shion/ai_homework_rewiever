@@ -39,8 +39,11 @@ from app.schemas.academic import (
     LessonRead,
     LessonTopicRead,
     LessonUpdate,
+    LessonVideoCallRead,
+    LessonVideoCallTokenRead,
 )
 from app.services.audit import add_audit_log
+from app.video_calls.base import VideoCallGateway
 
 COURSE_TRANSITIONS: dict[CourseStatus, set[CourseStatus]] = {
     CourseStatus.DRAFT: {CourseStatus.ACTIVE, CourseStatus.ARCHIVED},
@@ -335,6 +338,64 @@ class TeachingService:
                 )
                 for participant, user in participant_rows
             ],
+            video_call=self._video_call_read(lesson),
+        )
+
+    async def create_video_call(
+        self,
+        lesson_id: uuid.UUID,
+        actor: User,
+        gateway: VideoCallGateway,
+    ) -> LessonVideoCallRead:
+        lesson, _ = await self._get_managed_lesson(lesson_id, actor)
+        existing = self._video_call_read(lesson)
+        if existing:
+            return existing
+        if lesson.status in {LessonStatus.COMPLETED, LessonStatus.CANCELLED}:
+            raise ConflictError("A video call cannot be created for a closed lesson")
+
+        room_name = gateway.room_name(lesson.id)
+        lesson.video_call_provider = gateway.provider
+        lesson.video_call_external_id = room_name
+        lesson.video_call_join_url = gateway.server_url
+        lesson.video_call_created_at = datetime.now(UTC)
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="lesson.video_call_created",
+            target_type="lesson",
+            target_id=str(lesson.id),
+            details={"provider": gateway.provider, "external_id": room_name},
+        )
+        await self.db.flush()
+        await self.db.refresh(lesson)
+        await self.db.commit()
+        result = self._video_call_read(lesson)
+        if not result:
+            raise RuntimeError("Created video call was not persisted")
+        return result
+
+    async def create_video_call_token(
+        self,
+        lesson_id: uuid.UUID,
+        actor: User,
+        gateway: VideoCallGateway,
+    ) -> LessonVideoCallTokenRead:
+        lesson = await self._get_lesson_for_view(lesson_id, actor)
+        video_call = self._video_call_read(lesson)
+        if not video_call or video_call.provider != gateway.provider:
+            raise ConflictError("The video room has not been created yet")
+        if lesson.status in {LessonStatus.COMPLETED, LessonStatus.CANCELLED}:
+            raise ConflictError("A closed lesson cannot be joined")
+        return LessonVideoCallTokenRead(
+            provider=gateway.provider,
+            server_url=gateway.server_url,
+            room_name=video_call.external_id,
+            token=gateway.create_join_token(
+                room_name=video_call.external_id,
+                identity=str(actor.id),
+                display_name=actor.full_name,
+            ),
         )
 
     async def update_lesson(
@@ -504,3 +565,21 @@ class TeachingService:
         await self.db.flush()
         await self.db.refresh(lesson)
         await self.db.commit()
+
+    @staticmethod
+    def _video_call_read(lesson: Lesson) -> LessonVideoCallRead | None:
+        if not all(
+            (
+                lesson.video_call_provider,
+                lesson.video_call_external_id,
+                lesson.video_call_join_url,
+                lesson.video_call_created_at,
+            )
+        ):
+            return None
+        return LessonVideoCallRead(
+            provider=lesson.video_call_provider,
+            external_id=lesson.video_call_external_id,
+            join_url=lesson.video_call_join_url,
+            created_at=lesson.video_call_created_at,
+        )

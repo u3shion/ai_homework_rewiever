@@ -13,6 +13,8 @@ from app.queue.redis import RedisJobBroker
 from app.services.identity import AuthContext, IdentityService
 from app.storage.base import ObjectStorage
 from app.storage.s3 import S3ObjectStorage
+from app.video_calls.base import VideoCallGateway
+from app.video_calls.livekit import LiveKitVideoCallGateway
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 
@@ -37,6 +39,14 @@ async def close_job_broker() -> None:
 
 
 Broker = Annotated[JobBroker, Depends(get_job_broker)]
+
+
+@lru_cache
+def get_video_call_gateway() -> VideoCallGateway:
+    return LiveKitVideoCallGateway.from_settings(settings)
+
+
+VideoCalls = Annotated[VideoCallGateway, Depends(get_video_call_gateway)]
 
 
 async def get_auth_context(request: Request, db: DbSession) -> AuthContext:
@@ -71,5 +81,6 @@ def require_roles(
 
 
 AdminUser = Annotated[User, Depends(require_roles(UserRole.ADMIN))]
+StudentUser = Annotated[User, Depends(require_roles(UserRole.STUDENT))]
 TeacherUser = Annotated[User, Depends(require_roles(UserRole.TEACHER))]
 TeacherOrAdminUser = Annotated[User, Depends(require_roles(UserRole.TEACHER, UserRole.ADMIN))]

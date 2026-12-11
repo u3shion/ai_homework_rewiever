@@ -22,6 +22,9 @@ services:
       EDULENS_DATABASE_URL: postgresql+psycopg://edulens:edulens@db:5432/edulens
       EDULENS_STORAGE_ENDPOINT_URL: http://minio:9000
       EDULENS_REDIS_URL: redis://redis:6379/0
+      EDULENS_LIVEKIT_URL: ${EDULENS_LIVEKIT_URL:-ws://localhost:7880}
+      EDULENS_LIVEKIT_API_KEY: ${EDULENS_LIVEKIT_API_KEY:-devkey}
+      EDULENS_LIVEKIT_API_SECRET: ${EDULENS_LIVEKIT_API_SECRET:-edulens-local-livekit-secret-change-me}
     ports:
       - "8000:8000"
     depends_on:
@@ -31,6 +34,24 @@ services:
         condition: service_started
       redis:
         condition: service_healthy
+
+  livekit:
+    image: livekit/livekit-server:v1.14.0
+    command: --bind 0.0.0.0
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          node_ip: ${EDULENS_LIVEKIT_NODE_IP:-127.0.0.1}
+          use_external_ip: false
+        keys:
+          ${EDULENS_LIVEKIT_API_KEY:-devkey}: ${EDULENS_LIVEKIT_API_SECRET:-edulens-local-livekit-secret-change-me}
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
 
   worker:
     build:
