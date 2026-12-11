@@ -1,10 +1,10 @@
 import uuid
 
-from sqlalchemy import select, union
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.mastery.base import MasteryEvidence, MasteryEvidenceSource
-from app.models.academic import Lesson, LessonTopic, Topic
+from app.models.academic import Course, Lesson, Topic
 from app.models.analyses import LessonAnalysis, LessonTopicAssessment
 from app.models.assignments import (
     Assignment,
@@ -20,24 +20,10 @@ class MasteryRepository:
         self.db = db
 
     async def list_course_topics(self, course_id: uuid.UUID) -> list[Topic]:
-        topic_ids = union(
-            select(LessonTopic.topic_id.label("topic_id"))
-            .join(Lesson, Lesson.id == LessonTopic.lesson_id)
-            .where(Lesson.course_id == course_id),
-            select(AssignmentTopic.topic_id.label("topic_id"))
-            .join(Assignment, Assignment.id == AssignmentTopic.assignment_id)
-            .where(Assignment.course_id == course_id),
-            select(LessonTopicAssessment.topic_id.label("topic_id"))
-            .join(LessonAnalysis, LessonAnalysis.id == LessonTopicAssessment.analysis_id)
-            .join(Lesson, Lesson.id == LessonAnalysis.lesson_id)
-            .where(
-                Lesson.course_id == course_id,
-                LessonTopicAssessment.topic_id.is_not(None),
-            ),
-        ).subquery()
         result = await self.db.scalars(
             select(Topic)
-            .join(topic_ids, topic_ids.c.topic_id == Topic.id)
+            .join(Course, Course.subject_id == Topic.subject_id)
+            .where(Course.id == course_id, Topic.is_archived.is_(False))
             .order_by(Topic.position, Topic.title)
         )
         return list(result.unique())

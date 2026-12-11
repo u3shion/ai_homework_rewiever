@@ -12,9 +12,11 @@ from app.schemas.academic import (
     LessonRead,
 )
 from app.schemas.auth import Message
+from app.schemas.boards import BoardCreate, BoardDetails, BoardRead
 from app.schemas.jobs import BackgroundJobRead
 from app.schemas.learning_plans import LearningPlanRead
 from app.schemas.mastery import StudentMasteryProfileRead
+from app.services.boards import BoardService
 from app.services.learning_plans import LearningPlanService
 from app.services.mastery import MasteryService
 from app.services.teaching import TeachingService
@@ -97,6 +99,40 @@ async def get_current_student_learning_plan(
     db: DbSession,
 ) -> LearningPlanRead:
     return await LearningPlanService(db).get_current(course_id, student_id, actor)
+
+
+@router.post(
+    "/{course_id}/students/{student_id}/boards",
+    response_model=BoardDetails,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_student_board(
+    course_id: uuid.UUID,
+    student_id: uuid.UUID,
+    payload: BoardCreate,
+    actor: CurrentUser,
+    db: DbSession,
+) -> BoardDetails:
+    return await BoardService(db).create(course_id, student_id, payload, actor)
+
+
+@router.get(
+    "/{course_id}/students/{student_id}/boards",
+    response_model=list[BoardRead],
+)
+async def list_student_boards(
+    course_id: uuid.UUID,
+    student_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+    include_archived: bool = False,
+) -> list[BoardRead]:
+    return await BoardService(db).list_for_student_course(
+        course_id,
+        student_id,
+        actor,
+        include_archived=include_archived,
+    )
 
 
 @router.post(

@@ -1,0 +1,54 @@
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.boards import BoardStatus
+
+
+class BoardCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    initial_state: dict[str, Any] = Field(default_factory=dict)
+
+
+class BoardUpdate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+class BoardStateUpdate(BaseModel):
+    expected_version: int = Field(ge=1)
+    state: dict[str, Any]
+
+
+class BoardRevisionRestore(BaseModel):
+    expected_version: int = Field(ge=1)
+
+
+class BoardRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    course_id: uuid.UUID
+    student_id: uuid.UUID
+    created_by_id: uuid.UUID
+    updated_by_id: uuid.UUID
+    title: str
+    status: BoardStatus
+    state_version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class BoardDetails(BoardRead):
+    state: dict[str, Any]
+
+
+class BoardRevisionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    board_id: uuid.UUID
+    version: int
+    saved_by_id: uuid.UUID
+    created_at: datetime
