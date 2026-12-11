@@ -34,7 +34,14 @@ from app.models.ai_reviews import (
     AIReviewStatus,
 )
 from app.models.analyses import LessonAnalysis, LessonTopicAssessment
-from app.models.assignments import SubmissionStatus
+from app.models.assignments import (
+    Assignment,
+    AssignmentItem,
+    AssignmentItemType,
+    AssignmentTopic,
+    RubricCriterion,
+    SubmissionStatus,
+)
 from app.models.jobs import BackgroundJob, JobKind, JobStatus
 from app.models.learning_plans import (
     LearningPlan,
@@ -45,6 +52,11 @@ from app.models.learning_plans import (
 )
 from app.models.recordings import LessonTranscript, RecordingStatus
 from app.models.user import User, UserRole
+from app.practice_assignment.base import (
+    PracticeAssignmentContext,
+    PracticeAssignmentGenerator,
+)
+from app.practice_assignment.normalization import normalize_practice_assignment_output
 from app.queue.base import JobBroker
 from app.repositories.academic import AcademicRepository
 from app.repositories.ai_reviews import AIReviewRepository
@@ -54,6 +66,7 @@ from app.repositories.jobs import JobRepository
 from app.repositories.learning_plans import LearningPlanRepository
 from app.repositories.recordings import RecordingRepository
 from app.repositories.transcripts import TranscriptRepository
+from app.services.audit import add_audit_log
 from app.services.mastery import MasteryService
 from app.storage.base import ObjectStorage
 from app.transcription.base import Transcriber, TranscriptionResult
@@ -71,6 +84,7 @@ class JobRunner:
         diarizer: SpeakerDiarizer | None = None,
         ai_reviewer: SubmissionAIReviewAnalyzer | None = None,
         learning_plan_generator: LearningPlanGenerator | None = None,
+        practice_assignment_generator: PracticeAssignmentGenerator | None = None,
     ) -> None:
         self.db = db
         self.storage = storage
@@ -81,6 +95,7 @@ class JobRunner:
         self.diarizer = diarizer
         self.ai_reviewer = ai_reviewer
         self.learning_plan_generator = learning_plan_generator
+        self.practice_assignment_generator = practice_assignment_generator
         self.repo = JobRepository(db)
         self.academic_repo = AcademicRepository(db)
         self.analysis_repo = AnalysisRepository(db)
@@ -135,6 +150,8 @@ class JobRunner:
             return await self._analyze_submission(job)
         if job.kind is JobKind.GENERATE_LEARNING_PLAN:
             return await self._generate_learning_plan(job)
+        if job.kind is JobKind.GENERATE_PRACTICE_ASSIGNMENT:
+            return await self._generate_practice_assignment(job)
         raise RuntimeError(f"Unsupported background job kind: {job.kind.value}")
 
     async def _prepare_recording(self, job: BackgroundJob) -> dict[str, object]:
@@ -599,6 +616,142 @@ class JobRunner:
             "version": plan.version,
             "items_count": len(items),
             "model": self.learning_plan_generator.model_name,
+        }
+
+    async def _generate_practice_assignment(
+        self, job: BackgroundJob
+    ) -> dict[str, object]:
+        if self.practice_assignment_generator is None:
+            raise RuntimeError("A practice assignment generator is required for this job")
+        plan_id = uuid.UUID(str(job.payload["plan_id"]))
+        item_id = uuid.UUID(str(job.payload["item_id"]))
+        plan = await self.learning_plan_repo.get(plan_id)
+        plan_item = await self.learning_plan_repo.get_item(item_id)
+        actor = await self.db.get(User, job.created_by_id) if job.created_by_id else None
+        if not plan or not plan_item or plan_item.plan_id != plan.id:
+            raise RuntimeError("The learning plan item no longer exists")
+        course = await self.academic_repo.get_course(plan.course_id)
+        student = await self.db.get(User, plan.student_id)
+        if not course or not student or student.role is not UserRole.STUDENT:
+            raise RuntimeError("The course or student no longer exists")
+        if actor is None:
+            raise RuntimeError("The assignment generation job has no active author")
+        existing = await self.assignment_repo.get_by_source_learning_plan_item(plan_item.id)
+        if existing:
+            return {
+                "assignment_id": str(existing.id),
+                "plan_id": str(plan.id),
+                "plan_item_id": str(plan_item.id),
+                "items_count": len(await self.assignment_repo.list_items(existing.id)),
+                "model": self.practice_assignment_generator.model_name,
+            }
+        profile = await MasteryService(self.db).get_student_profile(
+            course.id, student.id, actor
+        )
+        topic_profile = next(
+            (item for item in profile.topics if item.topic_id == plan_item.topic_id),
+            None,
+        )
+        topic = (
+            await self.academic_repo.get_topic(plan_item.topic_id)
+            if plan_item.topic_id
+            else None
+        )
+        recent_evidence: list[str] = []
+        if topic_profile:
+            for evidence in topic_profile.evidence[:3]:
+                recent_evidence.append(
+                    f"{evidence.title}: {evidence.score}/100"
+                )
+                recent_evidence.extend(evidence.details[:2])
+        context = PracticeAssignmentContext(
+            course_title=course.title,
+            student_name=student.full_name,
+            plan_item_title=plan_item.title,
+            plan_item_description=plan_item.description,
+            expected_outcome=plan_item.expected_outcome,
+            estimated_minutes=plan_item.estimated_minutes,
+            topic_id=plan_item.topic_id,
+            topic_title=topic.title if topic else None,
+            mastery_score=topic_profile.mastery_score if topic_profile else None,
+            mastery_confidence=topic_profile.confidence if topic_profile else None,
+            recent_evidence=recent_evidence,
+        )
+        output = await self.practice_assignment_generator.generate(context)
+        output = normalize_practice_assignment_output(output)
+        now = datetime.now(UTC)
+        assignment = Assignment(
+            course_id=course.id,
+            created_by_id=actor.id,
+            target_student_id=student.id,
+            source_learning_plan_item_id=plan_item.id,
+            title=output.title,
+            description=output.description,
+            instructions=output.instructions,
+            due_at=now + timedelta(days=output.due_in_days),
+            max_score=sum(
+                (Decimal(item.max_score) for item in output.items), Decimal("0")
+            ),
+            max_attempts=output.max_attempts,
+        )
+        self.db.add(assignment)
+        await self.db.flush()
+        if topic:
+            self.db.add(
+                AssignmentTopic(assignment_id=assignment.id, topic_id=topic.id)
+            )
+        criteria_count = 0
+        for position, item_output in enumerate(output.items):
+            config: dict[str, object] = {}
+            reference_answer: dict[str, object] = {"text": item_output.reference_answer}
+            if item_output.item_type == "test":
+                config = {"options": item_output.options}
+                reference_answer["correct_option_index"] = item_output.correct_option_index
+            assignment_item = AssignmentItem(
+                assignment_id=assignment.id,
+                item_type=AssignmentItemType(item_output.item_type),
+                title=item_output.title,
+                prompt=item_output.prompt,
+                position=position,
+                max_score=Decimal(item_output.max_score),
+                config=config,
+                reference_answer=reference_answer,
+            )
+            self.db.add(assignment_item)
+            await self.db.flush()
+            for criterion_position, criterion in enumerate(item_output.criteria):
+                self.db.add(
+                    RubricCriterion(
+                        assignment_id=assignment.id,
+                        item_id=assignment_item.id,
+                        title=criterion.title,
+                        description=criterion.description,
+                        guidance=criterion.guidance,
+                        position=criterion_position,
+                        max_score=Decimal(criterion.max_score),
+                    )
+                )
+                criteria_count += 1
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="assignment.ai_draft_generated",
+            target_type="assignment",
+            target_id=str(assignment.id),
+            details={
+                "plan_id": str(plan.id),
+                "plan_item_id": str(plan_item.id),
+                "student_id": str(student.id),
+            },
+        )
+        await self.db.flush()
+        return {
+            "assignment_id": str(assignment.id),
+            "plan_id": str(plan.id),
+            "plan_item_id": str(plan_item.id),
+            "items_count": len(output.items),
+            "criteria_count": criteria_count,
+            "model": self.practice_assignment_generator.model_name,
         }
 
     async def _handle_failure(self, job_id: uuid.UUID, error: Exception) -> BackgroundJob | None:

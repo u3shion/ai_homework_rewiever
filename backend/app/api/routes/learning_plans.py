@@ -2,7 +2,8 @@ import uuid
 
 from fastapi import APIRouter, Response, status
 
-from app.api.deps import CurrentUser, DbSession, TeacherOrAdminUser
+from app.api.deps import Broker, CurrentUser, DbSession, TeacherOrAdminUser
+from app.schemas.jobs import BackgroundJobRead
 from app.schemas.learning_plans import (
     LearningPlanItemCreate,
     LearningPlanItemRead,
@@ -12,6 +13,7 @@ from app.schemas.learning_plans import (
     LearningPlanUpdate,
 )
 from app.services.learning_plans import LearningPlanService
+from app.services.practice_assignments import PracticeAssignmentService
 
 router = APIRouter()
 
@@ -93,3 +95,20 @@ async def update_learning_plan_item_status(
     db: DbSession,
 ) -> LearningPlanItemRead:
     return await LearningPlanService(db).set_item_status(plan_id, item_id, payload, actor)
+
+
+@router.post(
+    "/{plan_id}/items/{item_id}/generate-assignment",
+    response_model=BackgroundJobRead,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def generate_practice_assignment(
+    plan_id: uuid.UUID,
+    item_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    broker: Broker,
+) -> BackgroundJobRead:
+    return await PracticeAssignmentService(db, broker).queue_generation(
+        plan_id, item_id, actor
+    )

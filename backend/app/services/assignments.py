@@ -102,13 +102,9 @@ class AssignmentService:
             if actor.role is UserRole.STUDENT
             else None
         )
-        now = datetime.now(UTC)
         is_overdue = bool(
-            assignment.due_at
-            and assignment.due_at < now
-            and recipient
-            and recipient.status
-            not in {RecipientStatus.SUBMITTED, RecipientStatus.IN_REVIEW, RecipientStatus.GRADED}
+            recipient
+            and self._is_overdue(assignment.due_at, recipient.status)
         )
         return AssignmentDetails(
             **AssignmentRead.model_validate(assignment).model_dump(),
@@ -127,7 +123,6 @@ class AssignmentService:
         criteria = await self.repo.list_criteria(assignment.id)
         topics = await self.repo.list_topics(assignment.id)
         recipients = await self.repo.list_recipients(assignment.id)
-        now = datetime.now(UTC)
         return AssignmentAuthoringDetails(
             **AssignmentRead.model_validate(assignment).model_dump(),
             items=[AssignmentItemAuthorRead.model_validate(item) for item in items],
@@ -140,15 +135,8 @@ class AssignmentService:
                     assigned_at=recipient.assigned_at,
                     last_activity_at=recipient.last_activity_at,
                     completed_at=recipient.completed_at,
-                    is_overdue=bool(
-                        assignment.due_at
-                        and assignment.due_at < now
-                        and recipient.status
-                        not in {
-                            RecipientStatus.SUBMITTED,
-                            RecipientStatus.IN_REVIEW,
-                            RecipientStatus.GRADED,
-                        }
+                    is_overdue=self._is_overdue(
+                        assignment.due_at, recipient.status
                     ),
                 )
                 for recipient, student in recipients
@@ -297,9 +285,22 @@ class AssignmentService:
         active_student_ids = set(
             await self.academic_repo.list_active_student_ids(assignment.course_id)
         )
-        selected_ids = (
-            set(payload.student_ids) if payload.student_ids is not None else active_student_ids
-        )
+        if assignment.target_student_id is not None:
+            selected_ids = (
+                set(payload.student_ids)
+                if payload.student_ids is not None
+                else {assignment.target_student_id}
+            )
+            if selected_ids != {assignment.target_student_id}:
+                raise DomainValidationError(
+                    "A personal assignment can only be published to its target student"
+                )
+        else:
+            selected_ids = (
+                set(payload.student_ids)
+                if payload.student_ids is not None
+                else active_student_ids
+            )
         if not selected_ids:
             raise ConflictError("Assignment must have at least one recipient")
         if not selected_ids.issubset(active_student_ids):
@@ -354,3 +355,16 @@ class AssignmentService:
             languages = config.get("allowed_languages")
             if not isinstance(languages, list) or not languages:
                 raise DomainValidationError("A code item requires allowed_languages")
+
+    @staticmethod
+    def _is_overdue(
+        due_at: datetime | None, recipient_status: RecipientStatus
+    ) -> bool:
+        if due_at is None or recipient_status in {
+            RecipientStatus.SUBMITTED,
+            RecipientStatus.IN_REVIEW,
+            RecipientStatus.GRADED,
+        }:
+            return False
+        normalized_due_at = due_at if due_at.tzinfo else due_at.replace(tzinfo=UTC)
+        return normalized_due_at < datetime.now(UTC)

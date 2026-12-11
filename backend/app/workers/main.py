@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.db.session import AsyncSessionFactory, engine
 from app.diarization.pyannote import PyannoteSpeakerDiarizer
 from app.learning_plan.ollama import OllamaLearningPlanGenerator
+from app.practice_assignment.ollama import OllamaPracticeAssignmentGenerator
 from app.queue.redis import RedisJobBroker
 from app.repositories.jobs import JobRepository
 from app.services.job_runner import JobRunner
@@ -60,6 +61,14 @@ async def run_worker() -> None:
         context_length=settings.ollama_context_length,
         max_output_tokens=settings.ollama_max_output_tokens,
     )
+    practice_assignment_generator = OllamaPracticeAssignmentGenerator(
+        base_url=settings.ollama_base_url,
+        model_name=settings.ollama_model_name,
+        timeout_seconds=settings.ollama_timeout_seconds,
+        keep_alive=settings.ollama_keep_alive,
+        context_length=settings.ollama_context_length,
+        max_output_tokens=settings.ollama_max_output_tokens,
+    )
     diarizer = PyannoteSpeakerDiarizer(
         model_name=settings.diarization_model_name,
         token=settings.huggingface_token,
@@ -91,6 +100,7 @@ async def run_worker() -> None:
                         diarizer,
                         ai_reviewer,
                         learning_plan_generator,
+                        practice_assignment_generator,
                     ).run(job_id)
                     if job:
                         logger.info(

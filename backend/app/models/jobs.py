@@ -26,6 +26,7 @@ class JobKind(enum.StrEnum):
     ANALYZE_LESSON = "analyze_lesson"
     ANALYZE_SUBMISSION = "analyze_submission"
     GENERATE_LEARNING_PLAN = "generate_learning_plan"
+    GENERATE_PRACTICE_ASSIGNMENT = "generate_practice_assignment"
 
 
 class JobStatus(enum.StrEnum):

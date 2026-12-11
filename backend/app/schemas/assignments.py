@@ -53,6 +53,8 @@ class AssignmentRead(BaseModel):
     id: uuid.UUID
     course_id: uuid.UUID
     created_by_id: uuid.UUID
+    target_student_id: uuid.UUID | None
+    source_learning_plan_item_id: uuid.UUID | None
     title: str
     description: str | None
     instructions: str | None

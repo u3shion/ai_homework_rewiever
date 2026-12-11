@@ -29,6 +29,15 @@ class AssignmentRepository:
     async def get_assignment(self, assignment_id: uuid.UUID) -> Assignment | None:
         return await self.db.get(Assignment, assignment_id)
 
+    async def get_by_source_learning_plan_item(
+        self, item_id: uuid.UUID
+    ) -> Assignment | None:
+        return await self.db.scalar(
+            select(Assignment).where(
+                Assignment.source_learning_plan_item_id == item_id
+            )
+        )
+
     async def list_assignments_for_user(self, user: User) -> list[Assignment]:
         query = select(Assignment)
         if user.role is UserRole.TEACHER:

@@ -89,6 +89,14 @@ class Assignment(Base):
         ForeignKey("courses.id", ondelete="CASCADE"), index=True
     )
     created_by_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    target_student_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"), index=True
+    )
+    source_learning_plan_item_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("learning_plan_items.id", ondelete="SET NULL"),
+        unique=True,
+        index=True,
+    )
     title: Mapped[str] = mapped_column(String(200), index=True)
     description: Mapped[str | None] = mapped_column(Text)
     instructions: Mapped[str | None] = mapped_column(Text)
