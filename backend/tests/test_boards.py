@@ -3,11 +3,77 @@ import uuid
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.academic import CourseEnrollment
 from app.models.boards import Board
 from app.models.user import UserRole
 from app.services.boards import BoardService
 from tests.factories import create_user
 from tests.test_assignments import login, logout, prepare_course
+
+
+async def test_shared_board_is_available_to_each_selected_student(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    teacher, first_student, _topic, course = await prepare_course(client, db)
+    second_student = await create_user(
+        db,
+        email="second-student@example.com",
+        role=UserRole.STUDENT,
+        full_name="Second Student",
+    )
+    db.add(
+        CourseEnrollment(
+            course_id=uuid.UUID(str(course["id"])),
+            student_id=second_student.id,
+            created_by_id=teacher.id,
+        )
+    )
+    await db.commit()
+
+    created = await client.post(
+        "/api/v1/boards",
+        json={
+            "course_id": course["id"],
+            "student_ids": [str(first_student.id), str(second_student.id)],
+            "title": "Shared formulas",
+            "initial_state": {"type": "excalidraw", "elements": []},
+        },
+    )
+    assert created.status_code == 201, created.text
+    board = created.json()
+    assert board["student_ids"] == [str(first_student.id), str(second_student.id)]
+
+    for student in (first_student, second_student):
+        listed = await client.get(
+            "/api/v1/boards",
+            params={"course_id": course["id"], "student_id": str(student.id)},
+        )
+        assert listed.status_code == 200, listed.text
+        assert [item["id"] for item in listed.json()] == [board["id"]]
+
+        await logout(client)
+        await login(client, student.email)
+        details = await client.get(f"/api/v1/boards/{board['id']}")
+        assert details.status_code == 200, details.text
+        await logout(client)
+        await login(client, teacher.email)
+
+
+async def test_teacher_can_delete_board_permanently(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _teacher, student, _topic, course = await prepare_course(client, db)
+    created = await client.post(
+        f"/api/v1/courses/{course['id']}/students/{student.id}/boards",
+        json={"title": "Temporary board", "initial_state": {"elements": []}},
+    )
+    assert created.status_code == 201, created.text
+    board_id = created.json()["id"]
+
+    deleted = await client.delete(f"/api/v1/boards/{board_id}/permanent")
+    assert deleted.status_code == 204, deleted.text
+    missing = await client.get(f"/api/v1/boards/{board_id}")
+    assert missing.status_code == 404, missing.text
 
 
 async def test_board_lifecycle_and_access(client: AsyncClient, db: AsyncSession) -> None:
@@ -97,6 +163,13 @@ async def test_board_lifecycle_and_access(client: AsyncClient, db: AsyncSession)
     )
     assert with_archived.status_code == 200, with_archived.text
     assert with_archived.json()[0]["status"] == "archived"
+
+    restored_board = await client.post(f"/api/v1/boards/{board_id}/restore")
+    assert restored_board.status_code == 200, restored_board.text
+    assert restored_board.json()["status"] == "active"
+
+    archived_again = await client.delete(f"/api/v1/boards/{board_id}")
+    assert archived_again.status_code == 204, archived_again.text
 
     cannot_change = await client.put(
         f"/api/v1/boards/{board_id}/state",

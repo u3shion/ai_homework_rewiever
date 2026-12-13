@@ -11,11 +11,12 @@ from app.core.exceptions import (
     ResourceNotFoundError,
 )
 from app.models.academic import EnrollmentStatus
-from app.models.boards import Board, BoardRevision, BoardStatus
+from app.models.boards import Board, BoardRevision, BoardStatus, BoardStudent
 from app.models.user import User, UserRole
 from app.repositories.academic import AcademicRepository
 from app.repositories.boards import BoardRepository
 from app.schemas.boards import (
+    BoardCollectionCreate,
     BoardCreate,
     BoardDetails,
     BoardRead,
@@ -40,14 +41,48 @@ class BoardService:
         payload: BoardCreate,
         actor: User,
     ) -> BoardDetails:
-        await self._require_access(course_id, student_id, actor, require_active_enrollment=True)
+        return await self.create_for_students(
+            course_id,
+            [student_id],
+            payload,
+            actor,
+        )
+
+    async def create_collection(
+        self,
+        payload: BoardCollectionCreate,
+        actor: User,
+    ) -> BoardDetails:
+        return await self.create_for_students(
+            payload.course_id,
+            payload.student_ids,
+            payload,
+            actor,
+        )
+
+    async def create_for_students(
+        self,
+        course_id: uuid.UUID,
+        student_ids: list[uuid.UUID],
+        payload: BoardCreate,
+        actor: User,
+    ) -> BoardDetails:
+        if not student_ids:
+            raise DomainValidationError("At least one student is required")
+        for student_id in student_ids:
+            await self._require_access(
+                course_id,
+                student_id,
+                actor,
+                require_active_enrollment=True,
+            )
         title = payload.title.strip()
         if not title:
             raise DomainValidationError("Board title cannot be empty")
         self._validate_state_size(payload.initial_state)
         board = Board(
             course_id=course_id,
-            student_id=student_id,
+            student_id=student_ids[0],
             created_by_id=actor.id,
             updated_by_id=actor.id,
             title=title,
@@ -56,6 +91,10 @@ class BoardService:
         )
         self.db.add(board)
         await self.db.flush()
+        self.db.add_all(
+            BoardStudent(board_id=board.id, student_id=student_id)
+            for student_id in student_ids
+        )
         self.db.add(
             BoardRevision(
                 board_id=board.id,
@@ -70,12 +109,15 @@ class BoardService:
             action="board.created",
             target_type="board",
             target_id=str(board.id),
-            details={"course_id": str(course_id), "student_id": str(student_id)},
+            details={
+                "course_id": str(course_id),
+                "student_ids": [str(student_id) for student_id in student_ids],
+            },
         )
         await self.db.flush()
         await self.db.refresh(board)
         await self.db.commit()
-        return BoardDetails.model_validate(board)
+        return self._details(board, student_ids)
 
     async def list_for_student_course(
         self,
@@ -91,7 +133,7 @@ class BoardService:
             student_id,
             include_archived=include_archived,
         )
-        return [BoardRead.model_validate(board) for board in boards]
+        return await self._reads(boards)
 
     async def list_accessible(
         self,
@@ -107,12 +149,12 @@ class BoardService:
             student_id=student_id,
             include_archived=include_archived,
         )
-        return [BoardRead.model_validate(board) for board in boards]
+        return await self._reads(boards)
 
     async def get_details(self, board_id: uuid.UUID, actor: User) -> BoardDetails:
         board = await self._get_board(board_id)
-        await self._require_access(board.course_id, board.student_id, actor)
-        return BoardDetails.model_validate(board)
+        await self._require_board_access(board, actor)
+        return self._details(board, await self.repo.list_student_ids(board.id))
 
     async def update(self, board_id: uuid.UUID, payload: BoardUpdate, actor: User) -> BoardDetails:
         board = await self._get_active_board(board_id, actor, for_update=True)
@@ -124,7 +166,7 @@ class BoardService:
         await self.db.flush()
         await self.db.refresh(board)
         await self.db.commit()
-        return BoardDetails.model_validate(board)
+        return self._details(board, await self.repo.list_student_ids(board.id))
 
     async def save_state(
         self, board_id: uuid.UUID, payload: BoardStateUpdate, actor: User
@@ -134,7 +176,7 @@ class BoardService:
         self._validate_state_size(payload.state)
         if board.state == payload.state:
             await self.db.rollback()
-            return BoardDetails.model_validate(board)
+            return self._details(board, await self.repo.list_student_ids(board.id))
         board.state = payload.state
         board.state_version += 1
         board.updated_by_id = actor.id
@@ -151,7 +193,7 @@ class BoardService:
         await self.db.flush()
         await self.db.refresh(board)
         await self.db.commit()
-        return BoardDetails.model_validate(board)
+        return self._details(board, await self.repo.list_student_ids(board.id))
 
     async def save_realtime_state(
         self,
@@ -165,7 +207,7 @@ class BoardService:
         self._validate_state_size(merged_state)
         if board.state == merged_state:
             await self.db.rollback()
-            return BoardDetails.model_validate(board)
+            return self._details(board, await self.repo.list_student_ids(board.id))
         board.state = merged_state
         board.state_version += 1
         board.updated_by_id = actor.id
@@ -182,13 +224,13 @@ class BoardService:
         await self.db.flush()
         await self.db.refresh(board)
         await self.db.commit()
-        return BoardDetails.model_validate(board)
+        return self._details(board, await self.repo.list_student_ids(board.id))
 
     async def list_revisions(
         self, board_id: uuid.UUID, actor: User, *, limit: int
     ) -> list[BoardRevisionRead]:
         board = await self._get_board(board_id)
-        await self._require_access(board.course_id, board.student_id, actor)
+        await self._require_board_access(board, actor)
         revisions = await self.repo.list_revisions_with_authors(board.id, limit=limit)
         return [
             BoardRevisionRead(
@@ -238,11 +280,11 @@ class BoardService:
         await self.db.flush()
         await self.db.refresh(board)
         await self.db.commit()
-        return BoardDetails.model_validate(board)
+        return self._details(board, await self.repo.list_student_ids(board.id))
 
     async def archive(self, board_id: uuid.UUID, actor: User) -> None:
         board = await self._get_board(board_id, for_update=True)
-        await self._require_access(board.course_id, board.student_id, actor)
+        await self._require_board_access(board, actor)
         if board.status is BoardStatus.ARCHIVED:
             await self.db.rollback()
             return
@@ -257,14 +299,87 @@ class BoardService:
         )
         await self.db.commit()
 
+    async def restore(self, board_id: uuid.UUID, actor: User) -> BoardDetails:
+        board = await self._get_board(board_id, for_update=True)
+        await self._require_board_access(board, actor)
+        if board.status is BoardStatus.ACTIVE:
+            await self.db.rollback()
+            return self._details(board, await self.repo.list_student_ids(board.id))
+        board.status = BoardStatus.ACTIVE
+        board.updated_by_id = actor.id
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="board.restored",
+            target_type="board",
+            target_id=str(board.id),
+        )
+        await self.db.flush()
+        await self.db.refresh(board)
+        await self.db.commit()
+        return self._details(board, await self.repo.list_student_ids(board.id))
+
+    async def delete_permanently(self, board_id: uuid.UUID, actor: User) -> None:
+        board = await self._get_board(board_id, for_update=True)
+        course = await self.academic_repo.get_course(board.course_id)
+        if not course:
+            raise ResourceNotFoundError("Course not found")
+        if actor.role is not UserRole.ADMIN and not (
+            actor.role is UserRole.TEACHER and course.teacher_id == actor.id
+        ):
+            raise PermissionDeniedError("Only the course teacher can delete this board")
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="board.deleted",
+            target_type="board",
+            target_id=str(board.id),
+            details={"course_id": str(board.course_id), "title": board.title},
+        )
+        await self.db.delete(board)
+        await self.db.commit()
+
     async def _get_active_board(
         self, board_id: uuid.UUID, actor: User, *, for_update: bool
     ) -> Board:
         board = await self._get_board(board_id, for_update=for_update)
-        await self._require_access(board.course_id, board.student_id, actor)
+        await self._require_board_access(board, actor)
         if board.status is not BoardStatus.ACTIVE:
             raise ConflictError("An archived board cannot be changed")
         return board
+
+    async def _require_board_access(self, board: Board, actor: User) -> None:
+        course = await self.academic_repo.get_course(board.course_id)
+        if not course:
+            raise ResourceNotFoundError("Course not found")
+        if actor.role is UserRole.ADMIN:
+            return
+        if actor.role is UserRole.TEACHER and course.teacher_id == actor.id:
+            return
+        if actor.role is UserRole.STUDENT and await self.repo.has_student_access(
+            board.id, actor.id
+        ):
+            enrollment = await self.academic_repo.get_enrollment(board.course_id, actor.id)
+            if enrollment and enrollment.status is not EnrollmentStatus.REMOVED:
+                return
+        raise PermissionDeniedError("You do not have access to this board")
+
+    async def _reads(self, boards: list[Board]) -> list[BoardRead]:
+        student_ids = await self.repo.list_student_ids_for_boards(
+            [board.id for board in boards]
+        )
+        return [
+            BoardRead.model_validate(board).model_copy(
+                update={"student_ids": student_ids.get(board.id, [board.student_id])}
+            )
+            for board in boards
+        ]
+
+    @staticmethod
+    def _details(board: Board, student_ids: list[uuid.UUID]) -> BoardDetails:
+        return BoardDetails.model_validate(board).model_copy(
+            update={"student_ids": student_ids or [board.student_id]}
+        )
 
     async def _get_board(self, board_id: uuid.UUID, *, for_update: bool = False) -> Board:
         board = await self.repo.get(board_id, for_update=for_update)

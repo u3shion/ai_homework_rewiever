@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.boards import BoardStatus
 
@@ -10,6 +10,17 @@ from app.models.boards import BoardStatus
 class BoardCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     initial_state: dict[str, Any] = Field(default_factory=dict)
+
+
+class BoardCollectionCreate(BoardCreate):
+    course_id: uuid.UUID
+    student_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_student_ids(self) -> "BoardCollectionCreate":
+        if len(set(self.student_ids)) != len(self.student_ids):
+            raise ValueError("student_ids must be unique")
+        return self
 
 
 class BoardUpdate(BaseModel):
@@ -31,6 +42,7 @@ class BoardRead(BaseModel):
     id: uuid.UUID
     course_id: uuid.UUID
     student_id: uuid.UUID
+    student_ids: list[uuid.UUID] = Field(default_factory=list)
     created_by_id: uuid.UUID
     updated_by_id: uuid.UUID
     title: str

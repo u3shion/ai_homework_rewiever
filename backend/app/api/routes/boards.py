@@ -14,6 +14,7 @@ from app.core.exceptions import (
 from app.db.session import AsyncSessionFactory
 from app.realtime.boards import BoardParticipant, board_realtime_hub
 from app.schemas.boards import (
+    BoardCollectionCreate,
     BoardDetails,
     BoardRead,
     BoardRevisionRead,
@@ -29,6 +30,15 @@ router = APIRouter()
 
 async def _close_unauthorized(websocket: WebSocket, code: int) -> None:
     await websocket.close(code=code)
+
+
+@router.post("", response_model=BoardDetails, status_code=status.HTTP_201_CREATED)
+async def create_board(
+    payload: BoardCollectionCreate,
+    actor: CurrentUser,
+    db: DbSession,
+) -> BoardDetails:
+    return await BoardService(db).create_collection(payload, actor)
 
 
 @router.get("", response_model=list[BoardRead])
@@ -209,4 +219,23 @@ async def restore_board_revision(
 @router.delete("/{board_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def archive_board(board_id: uuid.UUID, actor: CurrentUser, db: DbSession) -> Response:
     await BoardService(db).archive(board_id, actor)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/{board_id}/restore", response_model=BoardDetails)
+async def restore_board(
+    board_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+) -> BoardDetails:
+    return await BoardService(db).restore(board_id, actor)
+
+
+@router.delete("/{board_id}/permanent", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_board_permanently(
+    board_id: uuid.UUID,
+    actor: CurrentUser,
+    db: DbSession,
+) -> Response:
+    await BoardService(db).delete_permanently(board_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academic import Course, CourseEnrollment, EnrollmentStatus
-from app.models.boards import Board, BoardRevision, BoardStatus
+from app.models.boards import Board, BoardRevision, BoardStatus, BoardStudent
 from app.models.user import User, UserRole
 
 
@@ -25,9 +25,13 @@ class BoardRepository:
         *,
         include_archived: bool,
     ) -> list[Board]:
-        query = select(Board).where(
-            Board.course_id == course_id,
-            Board.student_id == student_id,
+        query = (
+            select(Board)
+            .join(BoardStudent, BoardStudent.board_id == Board.id)
+            .where(
+                Board.course_id == course_id,
+                BoardStudent.student_id == student_id,
+            )
         )
         if not include_archived:
             query = query.where(Board.status == BoardStatus.ACTIVE)
@@ -45,30 +49,67 @@ class BoardRepository:
         if course_id is None and student_id is None:
             return []
 
-        query = (
-            select(Board)
-            .join(Course, Course.id == Board.course_id)
-            .join(
-                CourseEnrollment,
-                (CourseEnrollment.course_id == Board.course_id)
-                & (CourseEnrollment.student_id == Board.student_id),
-            )
-        )
+        query = select(Board).join(Course, Course.id == Board.course_id)
         if actor.role is UserRole.TEACHER:
             query = query.where(Course.teacher_id == actor.id)
         elif actor.role is UserRole.STUDENT:
-            query = query.where(
-                Board.student_id == actor.id,
-                CourseEnrollment.status != EnrollmentStatus.REMOVED,
+            query = (
+                query.join(BoardStudent, BoardStudent.board_id == Board.id)
+                .join(
+                    CourseEnrollment,
+                    (CourseEnrollment.course_id == Board.course_id)
+                    & (CourseEnrollment.student_id == BoardStudent.student_id),
+                )
+                .where(
+                    BoardStudent.student_id == actor.id,
+                    CourseEnrollment.status != EnrollmentStatus.REMOVED,
+                )
             )
         if course_id is not None:
             query = query.where(Board.course_id == course_id)
         if student_id is not None:
-            query = query.where(Board.student_id == student_id)
+            if actor.role is not UserRole.STUDENT:
+                query = query.join(BoardStudent, BoardStudent.board_id == Board.id)
+            query = query.where(BoardStudent.student_id == student_id)
         if not include_archived:
             query = query.where(Board.status == BoardStatus.ACTIVE)
         result = await self.db.scalars(query.order_by(Board.updated_at.desc()))
+        return list(result.unique())
+
+    async def list_student_ids(self, board_id: uuid.UUID) -> list[uuid.UUID]:
+        result = await self.db.scalars(
+            select(BoardStudent.student_id)
+            .where(BoardStudent.board_id == board_id)
+            .order_by(BoardStudent.created_at, BoardStudent.student_id)
+        )
         return list(result)
+
+    async def list_student_ids_for_boards(
+        self, board_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[uuid.UUID]]:
+        if not board_ids:
+            return {}
+        rows = (
+            await self.db.execute(
+                select(BoardStudent.board_id, BoardStudent.student_id)
+                .where(BoardStudent.board_id.in_(board_ids))
+                .order_by(BoardStudent.created_at, BoardStudent.student_id)
+            )
+        ).all()
+        result: dict[uuid.UUID, list[uuid.UUID]] = {board_id: [] for board_id in board_ids}
+        for board_id, student_id in rows:
+            result[board_id].append(student_id)
+        return result
+
+    async def has_student_access(self, board_id: uuid.UUID, student_id: uuid.UUID) -> bool:
+        return (
+            await self.db.scalar(
+                select(BoardStudent.board_id).where(
+                    BoardStudent.board_id == board_id,
+                    BoardStudent.student_id == student_id,
+                )
+            )
+        ) is not None
 
     async def get_revision(
         self, board_id: uuid.UUID, revision_id: uuid.UUID

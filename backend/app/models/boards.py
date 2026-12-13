@@ -68,6 +68,20 @@ class Board(Base):
     )
 
 
+class BoardStudent(Base):
+    __tablename__ = "board_students"
+
+    board_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("boards.id", ondelete="CASCADE"), primary_key=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class BoardRevision(Base):
     __tablename__ = "board_revisions"
     __table_args__ = (

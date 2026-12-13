@@ -44,7 +44,7 @@ from app.models.assignments import (
     SubmissionStatus,
 )
 from app.models.audit_log import AuditLog
-from app.models.boards import Board, BoardRevision, BoardStatus
+from app.models.boards import Board, BoardRevision, BoardStatus, BoardStudent
 from app.models.jobs import BackgroundJob, JobKind, JobStatus
 from app.models.learning_plans import (
     LearningPlan,
@@ -76,6 +76,7 @@ __all__ = [
     "Board",
     "BoardRevision",
     "BoardStatus",
+    "BoardStudent",
     "Assignment",
     "AssignmentItem",
     "AssignmentItemType",
