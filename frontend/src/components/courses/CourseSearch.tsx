@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { Course } from "../../api/types";
 import { Icon } from "../ui/Icon";
@@ -19,10 +19,15 @@ export function CourseSearch({ courses, value, onChange, label = "Курс", pla
   const [query, setQuery] = useState(selectedCourse?.title ?? "");
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const changingFromInput = useRef(false);
 
   useEffect(() => {
+    if (changingFromInput.current) {
+      changingFromInput.current = false;
+      return;
+    }
     setQuery(selectedCourse?.title ?? "");
-  }, [selectedCourse?.title]);
+  }, [selectedCourse?.title, value]);
 
   const matches = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase("ru-RU");
@@ -90,7 +95,12 @@ export function CourseSearch({ courses, value, onChange, label = "Курс", pla
           setQuery(selectedCourse?.title ?? "");
         }}
         onChange={(event) => {
-          setQuery(event.target.value);
+          const nextQuery = event.target.value;
+          setQuery(nextQuery);
+          if (selectedCourse && nextQuery !== selectedCourse.title) {
+            changingFromInput.current = true;
+            onChange("");
+          }
           setOpen(true);
         }}
         onKeyDown={handleKeyDown}

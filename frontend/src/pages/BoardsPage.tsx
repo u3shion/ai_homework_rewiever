@@ -38,9 +38,12 @@ export function BoardsPage() {
 
   const boardsQuery = useApiQuery(
     async () => {
-      if (!courseId || !studentId) return [];
+      if (!courseId && !studentId) return [];
       try {
-        return await apiRequest<Board[]>(`/courses/${courseId}/students/${studentId}/boards?include_archived=${includeArchived}`);
+        const search = new URLSearchParams({ include_archived: String(includeArchived) });
+        if (courseId) search.set("course_id", courseId);
+        if (studentId) search.set("student_id", studentId);
+        return await apiRequest<Board[]>(`/boards?${search.toString()}`);
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) return [];
         throw error;
@@ -49,6 +52,8 @@ export function BoardsPage() {
     [courseId, studentId, includeArchived],
   );
   const selectedCourse = useMemo(() => coursesQuery.data?.find((course) => course.id === courseId), [courseId, coursesQuery.data]);
+  const selectedStudent = useMemo(() => studentsQuery.data?.find((student) => student.id === studentId), [studentId, studentsQuery.data]);
+  const selectionSummary = selectedCourse?.title ?? selectedStudent?.full_name ?? "Выберите курс или ученика";
 
   const createBoard = async (event: FormEvent) => {
     event.preventDefault();
@@ -104,7 +109,7 @@ export function BoardsPage() {
       <Card id="filters"><CardBody className="board-filters">
         <CourseSearch courses={coursesQuery.data ?? []} value={courseId} onChange={setCourseId} placeholder="Введите название курса" />
         {user?.role === "teacher" ? <StudentSearch students={studentsQuery.data ?? []} value={studentId} onChange={setStudentId} label="Ученик" placeholder="Введите имя" /> : null}
-        <div className="board-filters__summary"><Icon name="board" /><div><strong>{selectedCourse?.title ?? "Выберите курс"}</strong><span>{boardsQuery.data?.length ?? 0} сохранённых досок</span></div></div>
+        <div className="board-filters__summary"><Icon name="board" /><div><strong>{selectionSummary}</strong><span>{boardsQuery.data?.length ?? 0} сохранённых досок</span></div></div>
         <label className="board-archive-toggle"><input type="checkbox" checked={includeArchived} onChange={(event) => setIncludeArchived(event.target.checked)} /><span>Показывать архив</span></label>
       </CardBody></Card>
 
@@ -118,7 +123,7 @@ export function BoardsPage() {
           <div className="board-grid">{boardsQuery.data.map((board) => (
             <article className="board-card" key={board.id}>
               <div className="board-card__preview"><span>D = b² − 4ac</span><i /><i /></div>
-              <div className="board-card__content"><div><div className="board-card__badges"><Badge tone={board.status === "archived" ? "neutral" : "success"}>{board.status === "archived" ? "В архиве" : `Версия ${board.state_version}`}</Badge></div>{editingBoardId === board.id ? <form className="board-rename-form" onSubmit={(event) => { event.preventDefault(); void renameBoard(board); }}><input value={editingTitle} onChange={(event) => setEditingTitle(event.target.value)} autoFocus /><button className="button button--secondary" disabled={busy}>Сохранить</button><button type="button" className="button button--ghost" onClick={() => setEditingBoardId(null)}>Отмена</button></form> : <><h3>{board.title}</h3><p>Обновлено {formatDateTime(board.updated_at)}</p></>}</div><div className="board-card__actions">{board.status === "active" && editingBoardId !== board.id ? <><button className="icon-button" disabled={busy} onClick={() => { setEditingBoardId(board.id); setEditingTitle(board.title); }} aria-label="Переименовать доску"><Icon name="save" size={17} /></button><button className="icon-button icon-button--danger" disabled={busy} onClick={() => void archiveBoard(board)} aria-label="Архивировать доску"><Icon name="trash" size={17} /></button></> : null}<Link className="icon-button" to={`/boards/${board.id}`} aria-label="Открыть доску"><Icon name="chevron" /></Link></div></div>
+              <div className="board-card__content"><div><div className="board-card__badges"><Badge tone={board.status === "archived" ? "neutral" : "success"}>{board.status === "archived" ? "В архиве" : `Версия ${board.state_version}`}</Badge></div>{editingBoardId === board.id ? <form className="board-rename-form" onSubmit={(event) => { event.preventDefault(); void renameBoard(board); }}><input value={editingTitle} onChange={(event) => setEditingTitle(event.target.value)} autoFocus /><button className="button button--secondary" disabled={busy}>Сохранить</button><button type="button" className="button button--ghost" onClick={() => setEditingBoardId(null)}>Отмена</button></form> : <><h3>{board.title}</h3><p>{coursesQuery.data?.find((course) => course.id === board.course_id)?.title} · {studentsQuery.data?.find((student) => student.id === board.student_id)?.full_name}</p><p>Обновлено {formatDateTime(board.updated_at)}</p></>}</div><div className="board-card__actions">{board.status === "active" && editingBoardId !== board.id ? <><button className="icon-button" disabled={busy} onClick={() => { setEditingBoardId(board.id); setEditingTitle(board.title); }} aria-label="Переименовать доску"><Icon name="save" size={17} /></button><button className="icon-button icon-button--danger" disabled={busy} onClick={() => void archiveBoard(board)} aria-label="Архивировать доску"><Icon name="trash" size={17} /></button></> : null}<Link className="icon-button" to={`/boards/${board.id}`} aria-label="Открыть доску"><Icon name="chevron" /></Link></div></div>
             </article>
           ))}</div>
         ) : <EmptyState title="Досок пока нет" text="Создайте первую доску — она сохранится в выбранном курсе ученика." />}

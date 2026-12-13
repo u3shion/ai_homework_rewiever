@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useMemo, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { User } from "../../api/types";
 import { Avatar } from "../ui/Avatar";
@@ -21,10 +21,15 @@ export function StudentSearch({ students, value, onChange, label, ariaLabel = "Ð
   const [query, setQuery] = useState(selectedStudent?.full_name ?? "");
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const changingFromInput = useRef(false);
 
   useEffect(() => {
+    if (changingFromInput.current) {
+      changingFromInput.current = false;
+      return;
+    }
     setQuery(selectedStudent?.full_name ?? "");
-  }, [selectedStudent?.full_name]);
+  }, [selectedStudent?.full_name, value]);
 
   const matches = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase("ru-RU");
@@ -98,7 +103,12 @@ export function StudentSearch({ students, value, onChange, label, ariaLabel = "Ð
             setQuery(selectedStudent?.full_name ?? "");
           }}
           onChange={(event) => {
-            setQuery(event.target.value);
+            const nextQuery = event.target.value;
+            setQuery(nextQuery);
+            if (selectedStudent && nextQuery !== selectedStudent.full_name) {
+              changingFromInput.current = true;
+              onChange("");
+            }
             setOpen(true);
           }}
           onKeyDown={handleKeyDown}
