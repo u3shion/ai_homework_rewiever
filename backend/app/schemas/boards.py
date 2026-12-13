@@ -51,4 +51,5 @@ class BoardRevisionRead(BaseModel):
     board_id: uuid.UUID
     version: int
     saved_by_id: uuid.UUID
+    saved_by_name: str
     created_at: datetime
