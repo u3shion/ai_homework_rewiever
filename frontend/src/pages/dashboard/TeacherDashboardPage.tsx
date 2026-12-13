@@ -20,7 +20,7 @@ export function TeacherDashboardPage() {
   const nextLesson = data.upcoming_lessons[0];
 
   return (
-    <div className="page-enter">
+    <div className="page-enter teacher-dashboard-page">
       <PageHeader
         eyebrow={new Intl.DateTimeFormat("ru-RU", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}
         title={`Добрый день, ${firstName(user?.full_name ?? "")}`}
@@ -28,8 +28,8 @@ export function TeacherDashboardPage() {
 
       {nextLesson ? (
         <section className="hero-card">
+          <Badge tone="info">Следующее занятие · {formatDateTime(nextLesson.scheduled_start_at)}</Badge>
           <div>
-            <Badge tone="info">Следующее занятие · {formatDateTime(nextLesson.scheduled_start_at)}</Badge>
             <h2>{nextLesson.title}</h2>
             <p>{nextLesson.course_title}. Доски и материалы доступны в кабинете курса.</p>
           </div>

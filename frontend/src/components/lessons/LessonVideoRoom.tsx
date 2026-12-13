@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Participant,
   Room,
@@ -7,10 +7,18 @@ import {
 } from "livekit-client";
 
 import { apiRequest } from "../../api/client";
-import type { LessonDetails, LessonVideoCall, LessonVideoCallToken } from "../../api/types";
+import type { Board, BoardDetails, LessonDetails, LessonVideoCall, LessonVideoCallToken } from "../../api/types";
+import {
+  BoardCanvas,
+  type BoardConnectionState,
+  type BoardHistoryAction,
+  type BoardHistoryState,
+  type BoardParticipant,
+} from "../boards/BoardCanvas";
 import { Avatar } from "../ui/Avatar";
 import { Badge } from "../ui/Badge";
 import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 
 interface ParticipantMediaProps {
   participant: Participant;
@@ -18,6 +26,8 @@ interface ParticipantMediaProps {
   roleLabel: string;
   local: boolean;
   revision: number;
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 function ParticipantMedia({
@@ -26,6 +36,8 @@ function ParticipantMedia({
   roleLabel,
   local,
   revision,
+  collapsed = false,
+  onToggleCollapsed,
 }: ParticipantMediaProps) {
   const videoRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLDivElement>(null);
@@ -61,12 +73,13 @@ function ParticipantMedia({
     && !participant.getTrackPublication(Track.Source.Camera)?.isMuted;
 
   return (
-    <article className="participant-tile participant-tile--live">
+    <article className={`participant-tile participant-tile--live${collapsed ? " is-collapsed" : ""}`}>
       <div className="participant-tile__video" ref={videoRef} />
       {!hasCamera ? <Avatar name={displayName} size="large" tone={local ? "green" : "violet"} /> : null}
       <div className="participant-tile__caption">
         <strong>{displayName}{local ? " · вы" : ""}</strong>
-        <span>{roleLabel}</span>
+        {!collapsed ? <span>{roleLabel}</span> : null}
+        {onToggleCollapsed ? <button type="button" className="participant-tile__collapse" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onToggleCollapsed(); }} aria-label={collapsed ? `Развернуть видео: ${displayName}` : `Свернуть видео: ${displayName}`} title={collapsed ? "Развернуть видео" : "Свернуть видео"}><Icon name="chevron" size={14} /></button> : null}
       </div>
       <div ref={audioRef} />
     </article>
@@ -79,17 +92,55 @@ interface LessonVideoRoomProps {
   onLessonChanged: () => Promise<unknown>;
 }
 
+type CallView = "video" | "board";
+type OverlayCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
+
+interface OverlayDragState {
+  pointerId: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVideoRoomProps) {
   const [room, setRoom] = useState<Room | null>(null);
   const [revision, setRevision] = useState(0);
   const [connecting, setConnecting] = useState(false);
   const [microphoneOn, setMicrophoneOn] = useState(true);
   const [cameraOn, setCameraOn] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [view, setView] = useState<CallView>("video");
+  const [board, setBoard] = useState<BoardDetails | null>(null);
+  const [boardState, setBoardState] = useState<Record<string, unknown> | null>(null);
+  const [boardLoading, setBoardLoading] = useState(false);
+  const [boardConnection, setBoardConnection] = useState<BoardConnectionState>("connecting");
+  const [, setBoardParticipants] = useState<BoardParticipant[]>([]);
+  const [boardHistoryAction, setBoardHistoryAction] = useState<BoardHistoryAction | null>(null);
+  const [boardHistoryState, setBoardHistoryState] = useState<BoardHistoryState>({ canUndo: false, canRedo: false });
+  const [collapsedOverlayVideos, setCollapsedOverlayVideos] = useState<Set<string>>(() => new Set());
+  const [overlayCorner, setOverlayCorner] = useState<OverlayCorner>("top-right");
+  const [overlayPosition, setOverlayPosition] = useState<{ x: number; y: number } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const boardWorkspaceRef = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const overlayDrag = useRef<OverlayDragState | null>(null);
 
   useEffect(() => () => {
     if (room) void room.disconnect();
   }, [room]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const active = document.fullscreenElement === stageRef.current;
+      setIsFullscreen(active);
+      if (!active) {
+        setView("video");
+        setOverlayPosition(null);
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
 
   const participants = useMemo(
     () => room ? [room.localParticipant, ...room.remoteParticipants.values()] : [],
@@ -100,11 +151,41 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
     () => new Map(lesson.participants.map((item) => [item.user.id, item])),
     [lesson.participants],
   );
+  const teacherParticipant = useMemo(
+    () => participants.find((participant) => participantDetails.get(participant.identity)?.role === "teacher"),
+    [participantDetails, participants],
+  );
+  const activeStudentParticipant = useMemo(() => {
+    const speakingStudent = room?.activeSpeakers.find(
+      (participant) => participantDetails.get(participant.identity)?.role === "student",
+    );
+    return speakingStudent ?? participants.find(
+      (participant) => participantDetails.get(participant.identity)?.role === "student",
+    );
+  }, [participantDetails, participants, revision, room]);
+  const overlayParticipants = useMemo(
+    () => [teacherParticipant, activeStudentParticipant].filter(
+      (participant, index, list): participant is Participant => {
+        if (!participant) return false;
+        return list.findIndex((item) => item?.identity === participant.identity) === index;
+      },
+    ),
+    [activeStudentParticipant, teacherParticipant],
+  );
   const canJoin = isTeacher || lesson.status === "in_progress";
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement === stageRef.current) await document.exitFullscreen();
+      else await stageRef.current?.requestFullscreen();
+    } catch {
+      setToast({ id: Date.now(), tone: "error", message: "Не удалось изменить полноэкранный режим звонка" });
+    }
+  };
 
   const join = async () => {
     setConnecting(true);
-    setError(null);
+    setToast(null);
     try {
       let videoCall: LessonVideoCall | null = lesson.video_call;
       if (!videoCall && isTeacher) {
@@ -132,6 +213,7 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
         .on(RoomEvent.LocalTrackUnpublished, refresh)
         .on(RoomEvent.TrackMuted, refresh)
         .on(RoomEvent.TrackUnmuted, refresh)
+        .on(RoomEvent.ActiveSpeakersChanged, refresh)
         .on(RoomEvent.Disconnected, () => setRoom(null));
 
       await nextRoom.connect(credentials.server_url, credentials.token);
@@ -142,7 +224,7 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
       setCameraOn(true);
       refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось подключиться к звонку");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось подключиться к звонку" });
     } finally {
       setConnecting(false);
     }
@@ -168,15 +250,132 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
     setCameraOn(enabled);
   };
 
+  const openBoard = async () => {
+    if (!room) return;
+    setBoardLoading(true);
+    setToast(null);
+    try {
+      if (document.fullscreenElement !== stageRef.current) await stageRef.current?.requestFullscreen();
+      const studentId = activeStudentParticipant?.identity
+        ?? lesson.participants.find((participant) => participant.role === "student")?.user.id;
+      if (!studentId) throw new Error("В занятии нет ученика, для которого можно открыть доску");
+      const search = new URLSearchParams({ course_id: lesson.course_id, student_id: studentId });
+      const boards = await apiRequest<Board[]>(`/boards?${search.toString()}`);
+      const selectedBoard = boards.find((item) => item.status === "active");
+      if (!selectedBoard) throw new Error("Для этого ученика ещё не создана активная доска");
+      const details = await apiRequest<BoardDetails>(`/boards/${selectedBoard.id}`);
+      setBoard(details);
+      setBoardState(details.state);
+      setView("board");
+    } catch (reason) {
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось открыть доску" });
+    } finally {
+      setBoardLoading(false);
+    }
+  };
+
+  const handleBoardCommit = useCallback((_version: number, state: Record<string, unknown>) => {
+    setBoardState(state);
+  }, []);
+
+  const runBoardHistoryAction = (type: BoardHistoryAction["type"]) => {
+    setBoardHistoryAction((current) => ({ type, nonce: (current?.nonce ?? 0) + 1 }));
+  };
+
+  const toggleOverlayVideo = (participantId: string) => {
+    setCollapsedOverlayVideos((current) => {
+      const next = new Set(current);
+      if (next.has(participantId)) next.delete(participantId);
+      else next.add(participantId);
+      return next;
+    });
+  };
+
+  const startOverlayDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!boardWorkspaceRef.current || !overlayRef.current) return;
+    const overlayRect = overlayRef.current.getBoundingClientRect();
+    overlayDrag.current = {
+      pointerId: event.pointerId,
+      offsetX: event.clientX - overlayRect.left,
+      offsetY: event.clientY - overlayRect.top,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const workspaceRect = boardWorkspaceRef.current.getBoundingClientRect();
+    setOverlayPosition({ x: overlayRect.left - workspaceRect.left, y: overlayRect.top - workspaceRect.top });
+  };
+
+  const moveOverlay = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = overlayDrag.current;
+    const workspace = boardWorkspaceRef.current;
+    const overlay = overlayRef.current;
+    if (!drag || drag.pointerId !== event.pointerId || !workspace || !overlay) return;
+    const workspaceRect = workspace.getBoundingClientRect();
+    const overlayRect = overlay.getBoundingClientRect();
+    setOverlayPosition({
+      x: Math.max(12, Math.min(workspaceRect.width - overlayRect.width - 12, event.clientX - workspaceRect.left - drag.offsetX)),
+      y: Math.max(12, Math.min(workspaceRect.height - overlayRect.height - 12, event.clientY - workspaceRect.top - drag.offsetY)),
+    });
+  };
+
+  const finishOverlayDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const workspace = boardWorkspaceRef.current;
+    const overlay = overlayRef.current;
+    if (!overlayDrag.current || !workspace || !overlay) return;
+    const workspaceRect = workspace.getBoundingClientRect();
+    const overlayRect = overlay.getBoundingClientRect();
+    const horizontal = overlayRect.left + overlayRect.width / 2 < workspaceRect.left + workspaceRect.width / 2 ? "left" : "right";
+    const vertical = overlayRect.top + overlayRect.height / 2 < workspaceRect.top + workspaceRect.height / 2 ? "top" : "bottom";
+    setOverlayCorner(`${vertical}-${horizontal}` as OverlayCorner);
+    setOverlayPosition(null);
+    overlayDrag.current = null;
+    event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+
   return (
-    <div className="lesson-room__stage">
+    <div ref={stageRef} className={`lesson-room__stage${view === "board" ? " lesson-room__stage--board" : ""}`}>
       <div className="lesson-room__topline">
-        <Badge tone={room ? "danger" : "info"}>{room ? "Вы в звонке" : "Комната занятия"}</Badge>
-        <span>{room ? `${participants.length} в звонке` : `${lesson.participants.length} участника`}</span>
+        <div className="lesson-room__topline-copy">
+          <Badge tone={room ? "danger" : "info"}>{room ? "Вы в звонке" : "Комната занятия"}</Badge>
+          {view === "board" && board ? <span>{board.title} · {boardConnection === "connected" ? "синхронизация включена" : "подключаемся…"}</span> : null}
+          {view === "board" ? <div className="lesson-board-history-actions" aria-label="История действий доски"><button type="button" className="call-window-button" disabled={!boardHistoryState.canUndo} onClick={() => runBoardHistoryAction("undo")} aria-label="Отменить последнее действие" title="Назад"><Icon name="undo" size={17} /></button><button type="button" className="call-window-button" disabled={!boardHistoryState.canRedo} onClick={() => runBoardHistoryAction("redo")} aria-label="Вернуть отменённое действие" title="Вперёд"><Icon name="redo" size={17} /></button></div> : null}
+        </div>
+        <div className="lesson-room__topline-actions">
+          <span>{room ? `${participants.length} в звонке` : `${lesson.participants.length} участника`}</span>
+          <button type="button" className="call-window-button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? "Выйти из полноэкранного режима" : "Развернуть звонок на весь экран"} title={isFullscreen ? "Выйти из полноэкранного режима (Esc)" : "Развернуть звонок на весь экран"}><Icon name={isFullscreen ? "fullscreenExit" : "fullscreen"} size={18} /></button>
+        </div>
       </div>
 
-      {room ? (
-        <div className="participant-grid">
+      {room && view === "board" && board && boardState ? (
+        <div ref={boardWorkspaceRef} className="lesson-board-workspace">
+          <BoardCanvas
+            boardId={board.id}
+            state={boardState}
+            readOnly={board.status === "archived"}
+            onConnectionChange={setBoardConnection}
+            onParticipantsChange={setBoardParticipants}
+            onCommit={handleBoardCommit}
+            onError={(message) => setToast({ id: Date.now(), tone: "error", message })}
+            historyAction={boardHistoryAction}
+            onHistoryStateChange={setBoardHistoryState}
+          />
+          <div
+            ref={overlayRef}
+            className={`board-call-overlay board-call-overlay--${overlayCorner}${overlayPosition ? " is-dragging" : ""}`}
+            style={overlayPosition ? { left: overlayPosition.x, top: overlayPosition.y, right: "auto", bottom: "auto" } : undefined}
+            onPointerDown={startOverlayDrag}
+            onPointerMove={moveOverlay}
+            onPointerUp={finishOverlayDrag}
+            onPointerCancel={finishOverlayDrag}
+            title="Перетащите видео в нужный угол"
+          >
+            {overlayParticipants.map((participant) => {
+              const details = participantDetails.get(participant.identity);
+              return <ParticipantMedia key={participant.identity} participant={participant} displayName={participant.name || details?.user.full_name || "Участник"} roleLabel={details?.role === "teacher" ? "Преподаватель" : "Говорит"} local={participant === room.localParticipant} revision={revision} collapsed={collapsedOverlayVideos.has(participant.identity)} onToggleCollapsed={() => toggleOverlayVideo(participant.identity)} />;
+            })}
+          </div>
+        </div>
+      ) : room ? (
+        <div className={`participant-grid${participants.length === 2 ? " participant-grid--two" : ""}`}>
           {participants.map((participant) => {
             const details = participantDetails.get(participant.identity);
             return (
@@ -200,9 +399,10 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
         </div>
       )}
 
-      {error ? <div className="video-room-error"><Icon name="alert" />{error}</div> : null}
+      <Toast notice={toast} onClose={() => setToast(null)} />
       {room ? (
         <div className="call-controls" aria-label="Управление звонком">
+          {view === "board" ? <button className="call-control" onClick={() => setView("video")} aria-label="Вернуться к видео" title="Вернуться к видео"><Icon name="camera" /></button> : <button className="call-control" disabled={boardLoading} onClick={() => void openBoard()} aria-label="Открыть доску" title="Открыть доску в полноэкранном режиме"><Icon name="board" /></button>}
           <button className={`call-control ${microphoneOn ? "" : "is-off"}`} onClick={() => void toggleMicrophone()} aria-label="Микрофон"><Icon name="microphone" /></button>
           <button className={`call-control ${cameraOn ? "" : "is-off"}`} onClick={() => void toggleCamera()} aria-label="Камера"><Icon name="camera" /></button>
           <button className="call-control call-control--danger" onClick={() => void leave()} aria-label="Выйти из звонка"><Icon name="phone" /></button>

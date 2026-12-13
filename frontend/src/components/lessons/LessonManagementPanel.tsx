@@ -7,6 +7,7 @@ import { Badge } from "../ui/Badge";
 import { Card, CardBody, CardHeader } from "../ui/Card";
 import { EmptyState, ErrorState, PageLoader } from "../ui/AsyncState";
 import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 
 function toLocalDateTime(value: string): string {
   const date = new Date(value);
@@ -35,14 +36,15 @@ export function LessonManagementPanel({ lesson, course, onChanged }: { lesson: L
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ title: lesson.title, description: lesson.description ?? "", start: toLocalDateTime(lesson.scheduled_start_at), end: toLocalDateTime(lesson.scheduled_end_at) });
   const [newPlanItem, setNewPlanItem] = useState("");
+  const [planTitles, setPlanTitles] = useState<Record<string, string>>({});
   const [topicId, setTopicId] = useState("");
   const [topicGoal, setTopicGoal] = useState<keyof typeof goalLabels>("practice");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
 
   useEffect(() => {
     setDraft({ title: lesson.title, description: lesson.description ?? "", start: toLocalDateTime(lesson.scheduled_start_at), end: toLocalDateTime(lesson.scheduled_end_at) });
+    setPlanTitles(Object.fromEntries(lesson.plan_items.map((item) => [item.id, item.title])));
   }, [lesson]);
 
   const linkedTopicIds = useMemo(() => new Set(lesson.topics.map(({ topic }) => topic.id)), [lesson.topics]);
@@ -53,14 +55,13 @@ export function LessonManagementPanel({ lesson, course, onChanged }: { lesson: L
   );
   const change = async (action: () => Promise<unknown>, success: string) => {
     setBusy(true);
-    setError(null);
-    setMessage(null);
+    setToast(null);
     try {
       await action();
       await onChanged();
-      setMessage(success);
+      setToast({ id: Date.now(), tone: "success", message: success });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось сохранить изменения");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить изменения" });
     } finally {
       setBusy(false);
     }
@@ -95,11 +96,11 @@ export function LessonManagementPanel({ lesson, course, onChanged }: { lesson: L
     void change(() => apiRequest(`/lessons/${lesson.id}/cancel`, { method: "POST" }), "Занятие отменено");
   };
 
-  return <Card id="plan" className="lesson-management anchored-section">
+  return <>
+    <Toast notice={toast} onClose={() => setToast(null)} />
+    <Card id="plan" className="lesson-management anchored-section">
     <CardHeader title="Управление занятием" subtitle="Расписание, план, темы и посещаемость" action={<div className="lesson-management__header-actions">{lesson.status === "scheduled" ? <button className="button button--ghost" onClick={() => setEditing((value) => !value)}>{editing ? "Скрыть" : "Редактировать"}</button> : null}{lesson.status === "scheduled" || lesson.status === "in_progress" ? <button className="button button--danger" disabled={busy} onClick={cancelLesson}>Отменить занятие</button> : null}</div>} />
     <CardBody className="lesson-management__body">
-      {message ? <div className="form-success"><Icon name="check" />{message}</div> : null}
-      {error ? <div className="form-error"><Icon name="alert" />{error}</div> : null}
       {editing ? <form className="lesson-settings-form" onSubmit={saveLesson}>
         <label><span>Название</span><input value={draft.title} minLength={2} required onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
         <label><span>Начало</span><input type="datetime-local" value={draft.start} required onChange={(event) => setDraft({ ...draft, start: event.target.value })} /></label>
@@ -111,7 +112,7 @@ export function LessonManagementPanel({ lesson, course, onChanged }: { lesson: L
       <div className="lesson-management__grid">
         <section>
           <div className="lesson-section-heading"><div><span className="eyebrow">Ход занятия</span><h3>План</h3></div><Badge tone="neutral">{lesson.plan_items.filter((item) => item.is_completed).length}/{lesson.plan_items.length}</Badge></div>
-          {lesson.plan_items.length ? <div className="lesson-plan-list lesson-plan-list--editable">{[...lesson.plan_items].sort((a, b) => a.position - b.position).map((item) => <div className={item.is_completed ? "is-complete" : ""} key={`${item.id}-${item.title}`}><input type="checkbox" checked={item.is_completed} disabled={busy} onChange={(event) => void updatePlanItem(item.id, { is_completed: event.target.checked })} /><input defaultValue={item.title} disabled={busy || lesson.status === "cancelled"} aria-label="Название пункта плана" onBlur={(event) => { if (event.target.value.trim() && event.target.value !== item.title) void updatePlanItem(item.id, { title: event.target.value.trim() }); }} /></div>)}</div> : <EmptyState title="План пока пуст" text="Добавьте первый этап занятия ниже." />}
+          {lesson.plan_items.length ? <div className="lesson-plan-list lesson-plan-list--editable">{[...lesson.plan_items].sort((a, b) => a.position - b.position).map((item) => <div className={item.is_completed ? "is-complete" : ""} key={item.id}><input type="checkbox" checked={item.is_completed} disabled={busy} onChange={(event) => void updatePlanItem(item.id, { is_completed: event.target.checked })} /><input type="text" value={planTitles[item.id] ?? item.title} disabled={busy || lesson.status === "cancelled"} aria-label="Название пункта плана" onChange={(event) => setPlanTitles((current) => ({ ...current, [item.id]: event.target.value }))} onBlur={(event) => { const title = event.target.value.trim(); if (!title) { setPlanTitles((current) => ({ ...current, [item.id]: item.title })); return; } if (title !== item.title) void updatePlanItem(item.id, { title }); }} /></div>)}</div> : <EmptyState title="План пока пуст" text="Добавьте первый этап занятия ниже." />}
           {lesson.status !== "cancelled" ? <form className="lesson-inline-form" onSubmit={addPlanItem}><input value={newPlanItem} onChange={(event) => setNewPlanItem(event.target.value)} placeholder="Новый пункт плана" /><button className="button button--secondary" disabled={busy || !newPlanItem.trim()}>Добавить</button></form> : null}
         </section>
 
@@ -127,5 +128,6 @@ export function LessonManagementPanel({ lesson, course, onChanged }: { lesson: L
         <div className="lesson-attendance__list">{studentParticipants.map((participant) => <article key={participant.user.id}><div><strong>{participant.user.full_name}</strong><span>Ученик</span></div><select value={participant.attendance_status} disabled={busy} aria-label={`Посещаемость: ${participant.user.full_name}`} onChange={(event) => void change(() => apiRequest(`/lessons/${lesson.id}/participants/${participant.user.id}/attendance`, { method: "PATCH", body: JSON.stringify({ attendance_status: event.target.value }) }), "Посещаемость обновлена")}>{Object.entries(attendanceLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></article>)}</div>
       </section>
     </CardBody>
-  </Card>;
+    </Card>
+  </>;
 }

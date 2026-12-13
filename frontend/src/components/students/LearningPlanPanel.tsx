@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, PageLoader } from "../ui/AsyncState";
 import { Badge, StatusBadge } from "../ui/Badge";
 import { Card, CardBody, CardHeader } from "../ui/Card";
 import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 
 interface ItemDraft {
   title: string;
@@ -39,7 +40,7 @@ export function LearningPlanPanel({ courseId, studentId }: { courseId: string; s
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [itemDraft, setItemDraft] = useState<ItemDraft | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
 
   useEffect(() => {
     if (generationJob.data?.status !== "succeeded") return;
@@ -47,13 +48,24 @@ export function LearningPlanPanel({ courseId, studentId }: { courseId: string; s
     setGenerationJobId(null);
   }, [generationJob.data?.status, planQuery.refetch]);
 
+  useEffect(() => {
+    if (generationJob.data?.status === "failed") {
+      setToast({ id: Date.now(), tone: "error", message: generationJob.data.last_error ?? "Генерация завершилась ошибкой" });
+    }
+  }, [generationJob.data?.last_error, generationJob.data?.status]);
+
+  useEffect(() => {
+    if (practiceJob.data?.status === "failed") {
+      setToast({ id: Date.now(), tone: "error", message: practiceJob.data.last_error ?? "Генерация задания завершилась ошибкой" });
+    }
+  }, [practiceJob.data?.last_error, practiceJob.data?.status]);
+
   const generate = async () => {
-    setError(null);
     try {
       const job = await apiRequest<BackgroundJob>(`/courses/${courseId}/students/${studentId}/learning-plan/generate`, { method: "POST" });
       setGenerationJobId(job.id);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось запустить генерацию");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось запустить генерацию" });
     }
   };
 
@@ -66,13 +78,13 @@ export function LearningPlanPanel({ courseId, studentId }: { courseId: string; s
     event.preventDefault();
     if (!planQuery.data) return;
     setSaving(true);
-    setError(null);
     try {
       await apiRequest(`/learning-plans/${planQuery.data.id}`, { method: "PATCH", body: JSON.stringify(planDraft) });
       setEditingPlan(false);
       await planQuery.refetch();
+      setToast({ id: Date.now(), tone: "success", message: "План сохранён" });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось сохранить план");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить план" });
     } finally {
       setSaving(false);
     }
@@ -87,14 +99,14 @@ export function LearningPlanPanel({ courseId, studentId }: { courseId: string; s
     event.preventDefault();
     if (!planQuery.data || !itemDraft) return;
     setSaving(true);
-    setError(null);
     try {
       await apiRequest(`/learning-plans/${planQuery.data.id}/items/${itemId}`, { method: "PATCH", body: JSON.stringify(itemDraft) });
       setEditingItemId(null);
       setItemDraft(null);
       await planQuery.refetch();
+      setToast({ id: Date.now(), tone: "success", message: "Пункт плана сохранён" });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось сохранить пункт");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить пункт" });
     } finally {
       setSaving(false);
     }
@@ -103,12 +115,12 @@ export function LearningPlanPanel({ courseId, studentId }: { courseId: string; s
   const publish = async () => {
     if (!planQuery.data || !window.confirm("Опубликовать план ученику? После публикации редактирование будет недоступно.")) return;
     setSaving(true);
-    setError(null);
     try {
       await apiRequest(`/learning-plans/${planQuery.data.id}/publish`, { method: "POST" });
       await planQuery.refetch();
+      setToast({ id: Date.now(), tone: "success", message: "План опубликован" });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось опубликовать план");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось опубликовать план" });
     } finally {
       setSaving(false);
     }
@@ -116,14 +128,13 @@ export function LearningPlanPanel({ courseId, studentId }: { courseId: string; s
 
   const generateAssignment = async (itemId: string) => {
     if (!planQuery.data) return;
-    setError(null);
     setPracticeItemId(itemId);
     try {
       const job = await apiRequest<BackgroundJob>(`/learning-plans/${planQuery.data.id}/items/${itemId}/generate-assignment`, { method: "POST" });
       setPracticeJobId(job.id);
     } catch (reason) {
       setPracticeItemId(null);
-      setError(reason instanceof Error ? reason.message : "Не удалось запустить генерацию задания");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось запустить генерацию задания" });
     }
   };
 
@@ -134,16 +145,14 @@ export function LearningPlanPanel({ courseId, studentId }: { courseId: string; s
   const generatedAssignmentId = practiceJob.data?.status === "succeeded" ? String(practiceJob.data.result?.assignment_id ?? "") : "";
 
   if (!plan) {
-    return <div className="learning-plan-empty">{error ? <div className="form-error"><Icon name="alert" />{error}</div> : null}{generationJob.data?.status === "failed" ? <div className="form-error"><Icon name="alert" />{generationJob.data.last_error ?? "Генерация завершилась ошибкой"}</div> : null}<EmptyState title="План ещё не создан" text="ИИ соберёт черновик по подтверждённым проверкам и анализам занятий." action={<button className="button button--primary" disabled={generating} onClick={() => void generate()}>{generating ? "Формируем план…" : "Сформировать AI-план"}</button>} /></div>;
+    return <div className="learning-plan-empty"><Toast notice={toast} onClose={() => setToast(null)} /><EmptyState title="План ещё не создан" text="ИИ соберёт черновик по подтверждённым проверкам и анализам занятий." action={<button className="button button--primary" disabled={generating} onClick={() => void generate()}>{generating ? "Формируем план…" : "Сформировать AI-план"}</button>} /></div>;
   }
 
   return (
     <Card className="learning-plan-panel">
       <CardHeader title={plan.title} subtitle={`Версия ${plan.version} · обновлено ${formatDateTime(plan.updated_at)}`} action={<div className="learning-plan-panel__actions"><StatusBadge status={plan.status} />{plan.status === "draft" ? <><button className="button button--ghost" onClick={() => startPlanEdit(plan)}>Редактировать</button><button className="button button--primary" disabled={saving} onClick={() => void publish()}>Опубликовать</button></> : <button className="button button--ghost" disabled={generating} onClick={() => void generate()}>{generating ? "Обновляем…" : "Новый AI-план"}</button>}</div>} />
       <CardBody>
-        {error ? <div className="form-error"><Icon name="alert" />{error}</div> : null}
-        {generationJob.data?.status === "failed" ? <div className="form-error"><Icon name="alert" />{generationJob.data.last_error ?? "Генерация завершилась ошибкой"}</div> : null}
-        {practiceJob.data?.status === "failed" ? <div className="form-error"><Icon name="alert" />{practiceJob.data.last_error ?? "Генерация задания завершилась ошибкой"}</div> : null}
+        <Toast notice={toast} onClose={() => setToast(null)} />
         {editingPlan ? <form className="plan-edit-form" onSubmit={savePlan}><label><span>Название</span><input value={planDraft.title} onChange={(event) => setPlanDraft({ ...planDraft, title: event.target.value })} required minLength={3} /></label><label><span>Цель</span><textarea value={planDraft.objective} onChange={(event) => setPlanDraft({ ...planDraft, objective: event.target.value })} required minLength={3} /></label><label><span>Пояснение ученику</span><textarea value={planDraft.summary} onChange={(event) => setPlanDraft({ ...planDraft, summary: event.target.value })} required minLength={3} /></label><div><button className="button button--primary" disabled={saving}>Сохранить</button><button type="button" className="button button--ghost" onClick={() => setEditingPlan(false)}>Отмена</button></div></form> : <div className="learning-plan-intro"><div><span className="eyebrow">Цель</span><p>{plan.objective}</p></div></div>}
 
         <div className="learning-plan-items">

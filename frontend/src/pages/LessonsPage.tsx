@@ -41,8 +41,8 @@ export function LessonsPage() {
   ) : <EmptyState title="Здесь пока пусто" text="Занятия этой группы появятся после планирования." />;
 
   return (
-    <div className="page-enter">
-      <PageHeader title="Занятия" description="Расписание, статусы и доступ к материалам уроков." actions={(user?.role === "teacher" || user?.role === "admin") && !creating ? <button className="button button--primary" onClick={() => setCreating(true)}>Новое занятие</button> : null} />
+    <div className="page-enter lessons-page">
+      <PageHeader title="Занятия" actions={(user?.role === "teacher" || user?.role === "admin") && !creating ? <button className="button button--primary" onClick={() => setCreating(true)}>Новое занятие</button> : null} />
       {creating ? <CreateLessonForm courses={coursesQuery.data} onCancel={() => setCreating(false)} /> : null}
       <Card className="section-block" >
         <CardBody>

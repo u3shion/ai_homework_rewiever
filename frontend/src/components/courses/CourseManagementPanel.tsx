@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, PageLoader } from "../ui/AsyncState";
 import { StatusBadge } from "../ui/Badge";
 import { Card, CardBody } from "../ui/Card";
 import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 
 export function CourseManagementPanel({ course, enrollments, editing, onEditingChange, onChanged }: { course: Course; enrollments: CourseStudent[]; editing: boolean; onEditingChange: (editing: boolean) => void; onChanged: () => Promise<void> }) {
   const studentsQuery = useApiQuery(() => apiRequest<User[]>("/teachers/me/students"), []);
@@ -17,8 +18,7 @@ export function CourseManagementPanel({ course, enrollments, editing, onEditingC
   const [studentId, setStudentId] = useState("");
   const [addingStudent, setAddingStudent] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const enrolledIds = useMemo(() => new Set(enrollments.filter((item) => item.status !== "removed").map((item) => item.student.id)), [enrollments]);
   const candidates = studentsQuery.data?.filter((student) => !enrolledIds.has(student.id)) ?? [];
 
@@ -29,14 +29,13 @@ export function CourseManagementPanel({ course, enrollments, editing, onEditingC
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setSaving(true);
-    setError(null);
     try {
       await apiRequest(`/courses/${course.id}`, { method: "PATCH", body: JSON.stringify({ ...draft, description: draft.description || null, starts_on: draft.starts_on || null, ends_on: draft.ends_on || null }) });
       await onChanged();
       onEditingChange(false);
-      setMessage("Настройки курса сохранены");
+      setToast({ id: Date.now(), tone: "success", message: "Настройки курса сохранены" });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось сохранить курс");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить курс" });
     } finally {
       setSaving(false);
     }
@@ -45,15 +44,14 @@ export function CourseManagementPanel({ course, enrollments, editing, onEditingC
   const enroll = async () => {
     if (!studentId) return;
     setSaving(true);
-    setError(null);
     try {
       await apiRequest(`/courses/${course.id}/students/${studentId}`, { method: "POST" });
       setStudentId("");
       await onChanged();
       setAddingStudent(false);
-      setMessage("Ученик добавлен в курс");
+      setToast({ id: Date.now(), tone: "success", message: "Ученик добавлен в курс" });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось добавить ученика");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось добавить ученика" });
     } finally {
       setSaving(false);
     }
@@ -62,21 +60,19 @@ export function CourseManagementPanel({ course, enrollments, editing, onEditingC
   const remove = async (student: User) => {
     if (!window.confirm(`Удалить ${student.full_name} из курса?`)) return;
     setSaving(true);
-    setError(null);
     try {
       await apiRequest(`/courses/${course.id}/students/${student.id}`, { method: "DELETE" });
       await onChanged();
-      setMessage("Ученик удалён из курса");
+      setToast({ id: Date.now(), tone: "success", message: "Ученик удалён из курса" });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось удалить ученика");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось удалить ученика" });
     } finally {
       setSaving(false);
     }
   };
 
   return <Card className="course-management-panel"><CardBody>
-    {message ? <div className="form-success"><Icon name="check" />{message}</div> : null}
-    {error ? <div className="form-error"><Icon name="alert" />{error}</div> : null}
+    <Toast notice={toast} onClose={() => setToast(null)} />
     {editing ? <form className="course-settings-form" onSubmit={save}>
       <label><span>Название</span><input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required minLength={2} /></label>
       <label><span>Статус</span><select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as Course["status"] })}><option value="draft">Черновик</option><option value="active">Активен</option><option value="completed">Завершён</option><option value="archived">В архиве</option></select></label>

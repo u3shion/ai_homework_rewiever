@@ -93,7 +93,6 @@ export function TeacherReviewPanel({
   const [savedScores, setSavedScores] = useState<Record<string, { score: string; comment: string }>>({});
   const [isEditing, setIsEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
   const recipients = useMemo(() => new Map(assignment.recipients.map((recipient) => [recipient.student.id, recipient])), [assignment.recipients]);
@@ -135,7 +134,7 @@ export function TeacherReviewPanel({
 
   useEffect(() => {
     if (!selectedId || aiJobQuery.data?.status !== "succeeded") return;
-    setMessage("ИИ-проверка готова");
+    setToast({ id: Date.now(), tone: "success", message: "ИИ-проверка готова" });
     void aiQuery.refetch({ silent: true });
   }, [aiJobQuery.data?.status, aiQuery.refetch, selectedId]);
 
@@ -144,19 +143,17 @@ export function TeacherReviewPanel({
     const errorMessage = aiJobQuery.data.status === "cancelled"
       ? "ИИ-проверка была отменена. Запустите её ещё раз."
       : getAIJobErrorMessage(aiJobQuery.data.last_error);
-    setMessage(null);
     setToast({ id: Date.now(), tone: "error", message: errorMessage });
   }, [aiJobQuery.data]);
 
   const runAction = async (key: string, action: () => Promise<unknown>, success: string) => {
     setBusy(key);
-    setMessage(null);
     try {
       await action();
-      setMessage(success);
+      setToast({ id: Date.now(), tone: "success", message: success });
       await Promise.all([reviewQuery.refetch({ silent: true }), aiQuery.refetch({ silent: true }), onQueueChanged()]);
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Не удалось выполнить действие");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось выполнить действие" });
     } finally {
       setBusy(null);
     }
@@ -166,19 +163,17 @@ export function TeacherReviewPanel({
   const queueAI = async () => {
     if (!selectedId) return;
     setBusy("ai");
-    setMessage(null);
     try {
       const job = await apiRequest<BackgroundJob>(`/submissions/${selectedId}/ai-review`, { method: "POST" });
       setAIJobState({ id: job.id, submissionId: selectedId });
       if (job.status === "succeeded") {
-        setMessage("ИИ-проверка уже готова");
+        setToast({ id: Date.now(), tone: "success", message: "ИИ-проверка уже готова" });
         await aiQuery.refetch({ silent: true });
       } else {
-        setMessage("ИИ-проверка запущена. Статус обновляется автоматически.");
+        setToast({ id: Date.now(), tone: "success", message: "ИИ-проверка запущена. Статус обновляется автоматически." });
       }
     } catch (reason) {
       const errorMessage = reason instanceof Error ? reason.message : "Не удалось запустить ИИ-проверку";
-      setMessage(null);
       setToast({ id: Date.now(), tone: "error", message: `Не удалось запустить ИИ-проверку. ${errorMessage}` });
     } finally {
       setBusy(null);
@@ -189,7 +184,6 @@ export function TeacherReviewPanel({
   const saveAll = async () => {
     if (!reviewQuery.data || reviewQuery.data.status === "published") return;
     setBusy("save-all");
-    setMessage(null);
     try {
       await apiRequest(`/reviews/${reviewQuery.data.id}`, { method: "PATCH", body: JSON.stringify({ summary }) });
       for (const criterion of assignment.criteria) {
@@ -205,12 +199,10 @@ export function TeacherReviewPanel({
         });
       }
       setComment("");
-      setMessage("Изменения проверки сохранены");
       setToast({ id: Date.now(), tone: "success", message: "Изменения проверки сохранены." });
       await Promise.all([reviewQuery.refetch({ silent: true }), onQueueChanged()]);
     } catch (reason) {
       const errorMessage = reason instanceof Error ? reason.message : "Не удалось сохранить проверку";
-      setMessage(errorMessage);
       setToast({ id: Date.now(), tone: "error", message: errorMessage });
     } finally {
       setBusy(null);
@@ -262,7 +254,6 @@ export function TeacherReviewPanel({
           <Card>
             <CardHeader title="Проверка преподавателя" subtitle="ИИ создаёт черновик — решение остаётся за человеком" action={reviewQuery.data ? <StatusBadge status={reviewQuery.data.status} /> : null} />
             <CardBody>
-              {message ? <div className="board-editor__message">{message}</div> : null}
               <div className="review-actions">
                 {!reviewQuery.data ? <button className="button button--secondary" disabled={busy !== null} onClick={() => void createReview()}>Создать проверку</button> : null}
                 {!aiQuery.loading && !aiReviewCompleted ? <button className="button button--secondary" disabled={busy !== null || submissionQuery.data.status !== "submitted" || reviewQuery.data?.status === "published" || aiJobPending} onClick={() => void queueAI()}>{busy === "ai" ? "Запускаем…" : aiJobPending ? "ИИ проверяет работу…" : "Запустить ИИ-проверку"}</button> : null}

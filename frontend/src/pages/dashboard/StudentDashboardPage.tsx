@@ -40,8 +40,8 @@ export function StudentDashboardPage() {
 
       {nextLesson ? (
         <section className="hero-card">
+          <Badge tone="info">Следующее занятие · {formatDateTime(nextLesson.scheduled_start_at)}</Badge>
           <div>
-            <Badge tone="info">Следующее занятие · {formatDateTime(nextLesson.scheduled_start_at)}</Badge>
             <h2>{nextLesson.title}</h2>
             <p>{nextLesson.course_title}. Материалы и доски сохранятся в кабинете после занятия.</p>
           </div>

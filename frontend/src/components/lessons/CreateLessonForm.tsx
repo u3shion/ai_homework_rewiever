@@ -7,7 +7,7 @@ import { useApiQuery } from "../../hooks/useApiQuery";
 import { EmptyState, ErrorState, PageLoader } from "../ui/AsyncState";
 import { Badge } from "../ui/Badge";
 import { Card, CardBody, CardHeader } from "../ui/Card";
-import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 
 function dateTimeLocal(date: Date): string {
   const offset = date.getTimezoneOffset() * 60_000;
@@ -32,7 +32,7 @@ export function CreateLessonForm({ courses, onCancel }: { courses: Course[]; onC
   const [topicIds, setTopicIds] = useState<string[]>([]);
   const [planText, setPlanText] = useState("");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const selectedCourse = courses.find((course) => course.id === courseId);
   const topicsQuery = useApiQuery(
     () => selectedCourse ? apiRequest<Topic[]>(`/subjects/${selectedCourse.subject_id}/topics`) : Promise.resolve([]),
@@ -47,11 +47,10 @@ export function CreateLessonForm({ courses, onCancel }: { courses: Course[]; onC
     event.preventDefault();
     if (!courseId) return;
     if (new Date(endsAt) <= new Date(startsAt)) {
-      setError("Время окончания должно быть позже времени начала");
+      setToast({ id: Date.now(), tone: "warning", message: "Время окончания должно быть позже времени начала" });
       return;
     }
     setSaving(true);
-    setError(null);
     try {
       const lesson = await apiRequest<Lesson>(`/courses/${courseId}/lessons`, {
         method: "POST",
@@ -70,7 +69,7 @@ export function CreateLessonForm({ courses, onCancel }: { courses: Course[]; onC
       })));
       navigate(`/lessons/${lesson.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось создать занятие");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось создать занятие" });
     } finally {
       setSaving(false);
     }
@@ -82,7 +81,7 @@ export function CreateLessonForm({ courses, onCancel }: { courses: Course[]; onC
     <Card className="create-lesson-card">
       <CardHeader title="Новое занятие" subtitle="Расписание, темы и план урока" action={<button className="button button--ghost" onClick={onCancel}>Закрыть</button>} />
       <CardBody>
-        {error ? <div className="form-error"><Icon name="alert" />{error}</div> : null}
+        <Toast notice={toast} onClose={() => setToast(null)} />
         <form className="create-lesson-form" onSubmit={submit}>
           <label><span>Курс</span><select value={courseId} onChange={(event) => setCourseId(event.target.value)}>{courses.map((course) => <option value={course.id} key={course.id}>{course.title}</option>)}</select></label>
           <label><span>Название занятия</span><input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Например, Решение квадратных уравнений" required minLength={2} /></label>

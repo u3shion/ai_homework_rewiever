@@ -6,6 +6,7 @@ import { useApiQuery } from "../../hooks/useApiQuery";
 import { Badge } from "../ui/Badge";
 import { Card, CardBody, CardHeader } from "../ui/Card";
 import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 
 function toLocalDateTime(value: string | null): string {
   if (!value) return "";
@@ -64,8 +65,7 @@ export function AssignmentDraftEditor({
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const studentsQuery = useApiQuery(
     () => assignment.target_student_id
       ? Promise.resolve([] as CourseStudent[])
@@ -96,8 +96,6 @@ export function AssignmentDraftEditor({
   const save = async (event: FormEvent) => {
     event.preventDefault();
     setSaving(true);
-    setError(null);
-    setMessage(null);
     try {
       await apiRequest(`/assignments/${assignment.id}`, {
         method: "PATCH",
@@ -124,10 +122,10 @@ export function AssignmentDraftEditor({
         body: JSON.stringify({ title: criterion.title, description: criterion.description || null, guidance: criterion.guidance || null, max_score: criterion.max_score }),
       })));
       await onChanged();
-      setMessage("Изменения черновика сохранены");
+      setToast({ id: Date.now(), tone: "success", message: "Изменения черновика сохранены" });
       setOpen(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось сохранить черновик");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить черновик" });
     } finally {
       setSaving(false);
     }
@@ -135,22 +133,20 @@ export function AssignmentDraftEditor({
 
   const publish = async () => {
     if (!assignment.target_student_id && !selectedStudentIds.length) {
-      setError("Выберите хотя бы одного ученика");
+      setToast({ id: Date.now(), tone: "warning", message: "Выберите хотя бы одного ученика" });
       return;
     }
     if (!window.confirm(assignment.target_student_id ? "Опубликовать задание выбранному ученику?" : `Опубликовать задание выбранным ученикам (${selectedStudentIds.length})?`)) return;
     setPublishing(true);
-    setError(null);
-    setMessage(null);
     try {
       await apiRequest(`/assignments/${assignment.id}/publish`, {
         method: "POST",
         body: JSON.stringify(assignment.target_student_id ? {} : { student_ids: selectedStudentIds }),
       });
       await onChanged();
-      setMessage("Задание опубликовано и появилось у ученика");
+      setToast({ id: Date.now(), tone: "success", message: "Задание опубликовано и появилось у ученика" });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось опубликовать задание");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось опубликовать задание" });
     } finally {
       setPublishing(false);
     }
@@ -165,8 +161,7 @@ export function AssignmentDraftEditor({
     <Card className="assignment-draft-editor">
       <CardHeader title="Управление черновиком" subtitle={assignment.target_student_id ? "Персональное задание для ученика" : "Задание для группы"} action={<div className="assignment-draft-editor__actions"><button className="button button--ghost" onClick={() => setOpen((value) => !value)}>{open ? "Свернуть редактор" : "Редактировать"}</button><button className="button button--primary" disabled={publishing || saving || studentsQuery.loading} onClick={() => void publish()}>{publishing ? "Публикуем…" : "Опубликовать"}</button></div>} />
       <CardBody>
-        {message ? <div className="form-success"><Icon name="check" />{message}</div> : null}
-        {error ? <div className="form-error"><Icon name="alert" />{error}</div> : null}
+        <Toast notice={toast} onClose={() => setToast(null)} />
         {!assignment.target_student_id ? <section className="assignment-recipients">
           <div className="assignment-recipients__heading"><div><span className="eyebrow">Получатели</span><h3>Кому назначить задание</h3></div>{activeStudents.length ? <button type="button" className="button button--ghost" onClick={() => setSelectedStudentIds(selectedStudentIds.length === activeStudents.length ? [] : activeStudents.map(({ student }) => student.id))}>{selectedStudentIds.length === activeStudents.length ? "Снять выбор" : "Выбрать всех"}</button> : null}</div>
           {studentsQuery.loading ? <p className="assignment-draft-editor__hint">Загружаем учеников курса…</p> : studentsQuery.error ? <div className="form-error"><Icon name="alert" />{studentsQuery.error}</div> : activeStudents.length ? <div className="assignment-recipient-grid">{activeStudents.map(({ student }) => <label key={student.id} className={selectedStudentIds.includes(student.id) ? "is-selected" : ""}><input type="checkbox" checked={selectedStudentIds.includes(student.id)} onChange={() => toggleStudent(student.id)} /><span><strong>{student.full_name}</strong><small>{student.email}</small></span></label>)}</div> : <p className="assignment-draft-editor__hint">В курсе нет активных учеников. Добавьте их в настройках курса.</p>}

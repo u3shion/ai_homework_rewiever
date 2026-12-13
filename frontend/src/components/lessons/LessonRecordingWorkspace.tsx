@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, PageLoader } from "../ui/AsyncState";
 import { Badge, StatusBadge } from "../ui/Badge";
 import { Card, CardBody, CardHeader } from "../ui/Card";
 import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 
 function formatSeconds(value: number) {
   const minutes = Math.floor(value / 60);
@@ -35,7 +36,7 @@ export function LessonRecordingWorkspace({
 }) {
   const recording = recordings[0] ?? null;
   const students = useMemo(() => lesson.participants.filter((participant) => participant.role === "student"), [lesson.participants]);
-  const [message, setMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const [analysisJobId, setAnalysisJobId] = useState<string | null>(null);
   const [analysisStudentId, setAnalysisStudentId] = useState(students[0]?.user.id ?? "");
   const [analysisEnabledStudentId, setAnalysisEnabledStudentId] = useState<string | null>(null);
@@ -66,19 +67,17 @@ export function LessonRecordingWorkspace({
 
   const startAnalysis = async () => {
     if (!analysisStudentId) return;
-    setMessage(null);
     setAnalysisEnabledStudentId(null);
     try {
       const job = await apiRequest<BackgroundJob>(`/lessons/${lesson.id}/students/${analysisStudentId}/analysis`, { method: "POST" });
       setAnalysisJobId(job.id);
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Не удалось запустить анализ");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось запустить анализ" });
     }
   };
 
   const updateSpeaker = async (speakerLabel: string, userId: string) => {
     if (!recording) return;
-    setMessage(null);
     try {
       if (userId) {
         await apiRequest(`/lessons/${lesson.id}/recordings/${recording.id}/transcript/speakers/${encodeURIComponent(speakerLabel)}`, {
@@ -90,9 +89,9 @@ export function LessonRecordingWorkspace({
       }
       await transcriptQuery.refetch();
       setAnalysisEnabledStudentId(null);
-      setMessage("Участник для голоса обновлён. Анализ нужно сформировать заново.");
+      setToast({ id: Date.now(), tone: "success", message: "Участник для голоса обновлён. Анализ нужно сформировать заново." });
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Не удалось назначить голос");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось назначить голос" });
     }
   };
 
@@ -107,13 +106,13 @@ export function LessonRecordingWorkspace({
   const analysis = analysisQuery.data;
 
   return <div className="recording-workspace">
+    <Toast notice={toast} onClose={() => setToast(null)} />
     <div className="recording-summary">
       <div className="entity-row__icon"><Icon name="camera" /></div>
       <div><strong>{recording.original_filename}</strong><span>{Math.max(1, Math.round(recording.size_bytes / 1024 / 1024))} МБ · {recording.duration_seconds ? `${Math.round(recording.duration_seconds / 60)} мин` : "длительность определится после обработки"}</span></div>
       <StatusBadge status={recording.status} />
       <a className="button button--ghost" href={`/api/v1/lessons/${lesson.id}/recordings/${recording.id}/download`}>Скачать</a>
     </div>
-    {message ? <div className="board-editor__message">{message}</div> : null}
     {recording.status !== "ready" && recording.status !== "failed" ? <div className="job-state"><span className="job-state__dot" />Транскрибация, разделение голосов и анализ выполняются автоматически…</div> : null}
     {recording.status === "failed" ? <div className="job-state"><span className="job-state__dot job-state__dot--error" />{recording.processing_error ?? "Не удалось обработать запись"}</div> : null}
     {jobMessage(analysisJob.data, "Повторный анализ") ? <div className="job-state"><span className={analysisJob.data?.status === "failed" ? "job-state__dot job-state__dot--error" : "job-state__dot"} />{jobMessage(analysisJob.data, "Повторный анализ")}</div> : null}

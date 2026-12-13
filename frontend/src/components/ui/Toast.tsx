@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { Icon } from "./Icon";
@@ -10,11 +10,17 @@ export interface ToastNotice {
 }
 
 export function Toast({ notice, onClose }: { notice: ToastNotice | null; onClose: () => void }) {
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(onClose, 3600);
+    const timer = window.setTimeout(() => onCloseRef.current(), 2200);
     return () => window.clearTimeout(timer);
-  }, [notice, onClose]);
+  }, [notice?.id]);
 
   if (!notice) return null;
 

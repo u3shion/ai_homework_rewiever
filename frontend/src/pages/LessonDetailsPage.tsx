@@ -12,14 +12,15 @@ import { Badge, StatusBadge } from "../components/ui/Badge";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
 import { Icon } from "../components/ui/Icon";
 import { PageHeader } from "../components/ui/PageHeader";
+import { Toast, type ToastNotice } from "../components/ui/Toast";
 import { useApiQuery } from "../hooks/useApiQuery";
 import { formatDateTime } from "../lib/format";
 
-const topicGoalLabels = {
-  introduce: "знакомство",
-  practice: "практика",
-  review: "повторение",
-  assess: "проверка",
+const attendancePresentation = {
+  planned: { label: "Ожидается", icon: "clock" },
+  present: { label: "Присутствует", icon: "check" },
+  absent: { label: "Отсутствует", icon: "close" },
+  late: { label: "Опоздал", icon: "alert" },
 } as const;
 
 export function LessonDetailsPage() {
@@ -29,7 +30,7 @@ export function LessonDetailsPage() {
   const coursesQuery = useApiQuery(() => apiRequest<Course[]>("/courses"), []);
   const recordingsQuery = useApiQuery(() => apiRequest<LessonRecording[]>(`/lessons/${lessonId}/recordings`), [lessonId]);
   const [changingStatus, setChangingStatus] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const isTeacher = user?.role === "teacher" || user?.role === "admin";
 
   useEffect(() => {
@@ -64,12 +65,12 @@ export function LessonDetailsPage() {
 
   const transition = async (action: "start" | "complete") => {
     setChangingStatus(true);
-    setActionError(null);
     try {
       await apiRequest(`/lessons/${lesson.id}/${action}`, { method: "POST" });
       await lessonQuery.refetch();
+      setToast({ id: Date.now(), tone: "success", message: action === "start" ? "Занятие начато" : "Занятие завершено" });
     } catch (reason) {
-      setActionError(reason instanceof Error ? reason.message : "Не удалось изменить статус занятия");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось изменить статус занятия" });
     } finally {
       setChangingStatus(false);
     }
@@ -90,18 +91,17 @@ export function LessonDetailsPage() {
         description={`${formatDateTime(lesson.scheduled_start_at)} · ${lesson.description ?? "Без описания"}`}
         actions={<>{lesson.status === "in_progress" ? <Badge tone="warning">Идет</Badge> : <StatusBadge status={lesson.status} />}{statusAction}</>}
       />
-      {actionError ? <div className="form-error"><Icon name="alert" />{actionError}</div> : null}
+      <Toast notice={toast} onClose={() => setToast(null)} />
 
       <section id="call" className="lesson-room anchored-section">
         <LessonVideoRoom lesson={lesson} isTeacher={isTeacher} onLessonChanged={lessonQuery.refetch} />
         <aside className="lesson-room__aside">
-          <span className="eyebrow">В этом занятии</span>
-          <h2>Фокус и участники</h2>
-          <div className="topic-chips">
-            {lesson.topics.length ? lesson.topics.map(({ topic, goal }) => <Badge key={topic.id} tone="violet">{topic.title} · {topicGoalLabels[goal]}</Badge>) : <p>Темы пока не назначены.</p>}
-          </div>
+          <span className="eyebrow">Участники</span>
           <div className="participant-summary">
-            {lesson.participants.map((participant) => <div key={participant.user.id}><span>{participant.user.full_name}</span>{participant.role === "student" ? <StatusBadge status={participant.attendance_status} /> : <Badge tone="neutral">Преподаватель</Badge>}</div>)}
+            {lesson.participants.map((participant) => {
+              const attendance = attendancePresentation[participant.attendance_status];
+              return <div key={participant.user.id}><span>{participant.user.full_name}</span>{participant.role === "student" ? <span className={`participant-attendance-icon participant-attendance-icon--${participant.attendance_status}`} title={attendance.label} aria-label={attendance.label}><Icon name={attendance.icon} size={16} /></span> : null}</div>;
+            })}
           </div>
         </aside>
       </section>

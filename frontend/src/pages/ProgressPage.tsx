@@ -9,6 +9,7 @@ import { Badge, StatusBadge } from "../components/ui/Badge";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
 import { Icon } from "../components/ui/Icon";
 import { PageHeader } from "../components/ui/PageHeader";
+import { Toast, type ToastNotice } from "../components/ui/Toast";
 import { useApiQuery } from "../hooks/useApiQuery";
 import { formatDateTime } from "../lib/format";
 
@@ -20,7 +21,7 @@ export function ProgressPage() {
   );
   const [courseId, setCourseId] = useState("");
   const [busyPlanItemId, setBusyPlanItemId] = useState<string | null>(null);
-  const [planMessage, setPlanMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   useEffect(() => {
     if (!courseId && dashboardQuery.data?.courses[0]) setCourseId(dashboardQuery.data.courses[0].id);
   }, [courseId, dashboardQuery.data]);
@@ -43,16 +44,15 @@ export function ProgressPage() {
 
   const updatePlanItemStatus = async (planId: string, itemId: string, status: "todo" | "in_progress" | "completed" | "skipped") => {
     setBusyPlanItemId(itemId);
-    setPlanMessage(null);
     try {
       await apiRequest(`/learning-plans/${planId}/items/${itemId}/status`, {
         method: "PUT",
         body: JSON.stringify({ status }),
       });
       await Promise.all([planQuery.refetch(), dashboardQuery.refetch()]);
-      setPlanMessage(status === "completed" ? "Шаг отмечен выполненным" : "Статус шага обновлён");
+      setToast({ id: Date.now(), tone: "success", message: status === "completed" ? "Шаг отмечен выполненным" : "Статус шага обновлён" });
     } catch (reason) {
-      setPlanMessage(reason instanceof Error ? reason.message : "Не удалось обновить шаг");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось обновить шаг" });
     } finally {
       setBusyPlanItemId(null);
     }
@@ -65,6 +65,7 @@ export function ProgressPage() {
   const mastery = masteryQuery.data;
   return (
     <div className="page-enter">
+      <Toast notice={toast} onClose={() => setToast(null)} />
       <PageHeader
         title="Мой прогресс"
         description="Карта строится по подтверждённым проверкам и анализам занятий."
@@ -84,7 +85,7 @@ export function ProgressPage() {
             </div>
           </section>
           <section className="dashboard-columns section-block" id="plan">
-            <Card><CardHeader title="План обучения" subtitle={planQuery.data?.title ?? "Персональные шаги"} /><CardBody className="student-plan-list">{planMessage ? <div className="board-editor__message">{planMessage}</div> : null}{planQuery.loading ? <PageLoader /> : planQuery.data?.items.length ? [...planQuery.data.items].sort((a, b) => a.position - b.position).map((item) => (
+            <Card><CardHeader title="План обучения" subtitle={planQuery.data?.title ?? "Персональные шаги"} /><CardBody className="student-plan-list">{planQuery.loading ? <PageLoader /> : planQuery.data?.items.length ? [...planQuery.data.items].sort((a, b) => a.position - b.position).map((item) => (
               <article className={item.status === "completed" ? "student-plan-item is-complete" : "student-plan-item"} key={item.id}><span className={`priority-dot priority-dot--${item.priority}`} /><div className="student-plan-item__copy"><div><h3>{item.title}</h3><StatusBadge status={item.status} /></div><p>{item.description}</p><small>Результат: {item.expected_outcome}</small><span>{item.estimated_minutes} минут · {formatDateTime(item.due_at)}</span></div><div className="student-plan-item__actions">{item.status === "todo" ? <><button className="button button--ghost" disabled={busyPlanItemId === item.id} onClick={() => void updatePlanItemStatus(planQuery.data!.id, item.id, "in_progress")}>Начать</button><button className="button button--primary" disabled={busyPlanItemId === item.id} onClick={() => void updatePlanItemStatus(planQuery.data!.id, item.id, "completed")}>Готово</button></> : null}{item.status === "in_progress" ? <><button className="button button--ghost" disabled={busyPlanItemId === item.id} onClick={() => void updatePlanItemStatus(planQuery.data!.id, item.id, "todo")}>Отложить</button><button className="button button--primary" disabled={busyPlanItemId === item.id} onClick={() => void updatePlanItemStatus(planQuery.data!.id, item.id, "completed")}>Готово</button></> : null}{item.status === "completed" ? <button className="button button--ghost" disabled={busyPlanItemId === item.id} onClick={() => void updatePlanItemStatus(planQuery.data!.id, item.id, "in_progress")}>Вернуть в работу</button> : null}{item.status === "skipped" ? <button className="button button--ghost" disabled={busyPlanItemId === item.id} onClick={() => void updatePlanItemStatus(planQuery.data!.id, item.id, "todo")}>Вернуть в план</button> : null}</div></article>
             )) : <EmptyState title="План ещё не опубликован" text="После публикации преподавателем шаги появятся здесь." />}</CardBody></Card>
             <Card id="recommendations"><CardHeader title="Рекомендации" subtitle="Что делать дальше" /><CardBody className="recommendation-list">{mastery.recommendations.length ? mastery.recommendations.map((item, index) => <article key={item}><span>{index + 1}</span><p>{item}</p></article>) : <EmptyState title="Нет рекомендаций" text="Нужно больше подтверждённых данных." />}</CardBody></Card>

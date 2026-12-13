@@ -9,6 +9,7 @@ import { Badge } from "../components/ui/Badge";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
 import { Icon } from "../components/ui/Icon";
 import { PageHeader } from "../components/ui/PageHeader";
+import { Toast, type ToastNotice } from "../components/ui/Toast";
 import { useApiQuery } from "../hooks/useApiQuery";
 
 type BuilderItem = {
@@ -46,7 +47,7 @@ export function CreateAssignmentPage() {
   const [items, setItems] = useState<BuilderItem[]>([newItem()]);
   const [criteria, setCriteria] = useState<BuilderCriterionDraft[]>([]);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const syncingCriterionKeys = useRef(new Set<string>());
 
   useEffect(() => {
@@ -63,7 +64,7 @@ export function CreateAssignmentPage() {
       }).then((created) => {
         setCriteria((values) => values.map((value) => value.key === criterion.key ? { ...value, libraryCriterionId: created.id } : value));
       }).catch((reason) => {
-        setError(reason instanceof Error ? reason.message : "Не удалось сохранить критерий в библиотеку курса");
+        setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить критерий в библиотеку курса" });
       }).finally(() => {
         syncingCriterionKeys.current.delete(criterion.key);
       });
@@ -80,11 +81,10 @@ export function CreateAssignmentPage() {
     if (!courseId || !items.length) return;
     const invalidTest = items.find((item) => item.type === "test" && item.options.split("\n").map((value) => value.trim()).filter(Boolean).length < 2);
     if (invalidTest) {
-      setError(`В тесте «${invalidTest.title || "Без названия"}» должно быть минимум два варианта ответа`);
+      setToast({ id: Date.now(), tone: "warning", message: `В тесте «${invalidTest.title || "Без названия"}» должно быть минимум два варианта ответа` });
       return;
     }
     setSaving(true);
-    setError(null);
     try {
       const assignment = await apiRequest<Assignment>("/assignments", {
         method: "POST",
@@ -123,7 +123,7 @@ export function CreateAssignmentPage() {
       }));
       navigate(`/assignments/${assignment.id}`);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Не удалось создать задание");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось создать задание" });
     } finally {
       setSaving(false);
     }
@@ -136,7 +136,7 @@ export function CreateAssignmentPage() {
   return <div className="page-enter assignment-builder-page">
     <Link className="back-link" to="/assignments">← Все задания</Link>
     <PageHeader title="Новое домашнее задание" actions={<Badge tone="neutral">Черновик</Badge>} />
-    {error ? <div className="form-error"><Icon name="alert" />{error}</div> : null}
+    <Toast notice={toast} onClose={() => setToast(null)} />
     <form className="assignment-builder" onSubmit={submit}>
       <Card id="assignment-main"><CardHeader title="Основные данные" subtitle="Курс, сроки и инструкция" /><CardBody className="assignment-builder__meta">
         <label><span>Курс</span><select value={courseId} onChange={(event) => setCourseId(event.target.value)}>{coursesQuery.data.map((course) => <option value={course.id} key={course.id}>{course.title}</option>)}</select></label>

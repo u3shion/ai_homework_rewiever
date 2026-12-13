@@ -125,7 +125,6 @@ function getSectionLinks(pathname: string) {
       title: "Доска",
       items: [
         { href: "#workspace", label: "Рабочая область" },
-        { href: "#properties", label: "Свойства" },
         { href: "#history", label: "История версий" },
       ],
     };
@@ -136,13 +135,15 @@ function getSectionLinks(pathname: string) {
 export function Sidebar({
   user,
   open,
+  collapsed,
   onClose,
-  onLogout,
+  onToggleCollapsed,
 }: {
   user: User;
   open: boolean;
+  collapsed: boolean;
   onClose: () => void;
-  onLogout: () => void;
+  onToggleCollapsed: () => void;
 }) {
   const location = useLocation();
   useEffect(onClose, [location.pathname]);
@@ -156,9 +157,18 @@ export function Sidebar({
         aria-label="Закрыть меню"
         onClick={onClose}
       />
-      <aside className={`sidebar ${open ? "is-open" : ""}`}>
+      <aside className={`sidebar${open ? " is-open" : ""}${collapsed ? " is-collapsed" : ""}`}>
+        <button
+          type="button"
+          className="sidebar__collapse"
+          onClick={onToggleCollapsed}
+          aria-label={collapsed ? "Развернуть боковую панель" : "Свернуть боковую панель"}
+          title={collapsed ? "Развернуть боковую панель" : "Свернуть боковую панель"}
+        >
+          <Icon name="chevron" size={17} />
+        </button>
         <div className="sidebar__brand-row">
-          <NavLink className="brand" to="/">
+          <NavLink className="brand" to="/" title="Edulens">
             <span className="brand__mark">E</span>
             <span>Edulens</span>
           </NavLink>
@@ -175,6 +185,7 @@ export function Sidebar({
                 key={item.to}
                 to={item.to}
                 end={item.to === "/"}
+                title={collapsed ? item.label : undefined}
                 className={({ isActive }) => `sidebar__link ${isActive ? "is-active" : ""}`}
               >
                 <Icon name={item.icon} size={19} />
@@ -201,16 +212,13 @@ export function Sidebar({
         </div>
 
         <footer className="sidebar__footer">
-          <div className="sidebar__profile">
+          <div className="sidebar__profile" title={user.full_name}>
             <Avatar name={user.full_name} size="small" tone="violet" />
             <div>
               <strong>{user.full_name}</strong>
               <span>{user.role === "teacher" ? "Преподаватель" : user.role === "student" ? "Ученик" : "Администратор"}</span>
             </div>
           </div>
-          <button className="sidebar__logout" onClick={onLogout} aria-label="Выйти">
-            <Icon name="logout" size={18} />
-          </button>
         </footer>
       </aside>
     </>

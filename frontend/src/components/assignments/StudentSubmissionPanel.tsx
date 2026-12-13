@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, PageLoader } from "../ui/AsyncState";
 import { Badge, StatusBadge } from "../ui/Badge";
 import { Card, CardBody, CardHeader } from "../ui/Card";
 import { Icon } from "../ui/Icon";
+import { Toast, type ToastNotice } from "../ui/Toast";
 import { AnswerPreview } from "./AnswerPreview";
 
 type AnswerDrafts = Record<string, Record<string, unknown>>;
@@ -47,7 +48,7 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
   );
   const [drafts, setDrafts] = useState<AnswerDrafts>({});
   const [busyItem, setBusyItem] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
 
   useEffect(() => {
     if (!submissionQuery.data) return;
@@ -56,29 +57,27 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
   }, [assignment.items, submissionQuery.data]);
 
   const createAttempt = async () => {
-    setMessage(null);
     try {
       await apiRequest(`/assignments/${assignment.id}/submissions`, { method: "POST" });
       await submissionsQuery.refetch();
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Не удалось создать попытку");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось создать попытку" });
     }
   };
 
   const saveAnswer = async (item: AssignmentItem): Promise<SubmissionAnswer | null> => {
     if (!current) return null;
     setBusyItem(item.id);
-    setMessage(null);
     try {
       const answer = await apiRequest<SubmissionAnswer>(`/submissions/${current.id}/answers/${item.id}`, {
         method: "PUT",
         body: JSON.stringify({ content: drafts[item.id] ?? initialContent(item) }),
       });
-      setMessage(`Ответ «${item.title}» сохранён`);
+      setToast({ id: Date.now(), tone: "success", message: `Ответ «${item.title}» сохранён` });
       await submissionQuery.refetch();
       return answer;
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Не удалось сохранить ответ");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить ответ" });
       return null;
     } finally {
       setBusyItem(null);
@@ -96,10 +95,10 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
     form.append("answer_id", answer.id);
     try {
       await apiRequest(`/submissions/${current.id}/attachments`, { method: "POST", body: form });
-      setMessage(`Файл ${file.name} загружен`);
+      setToast({ id: Date.now(), tone: "success", message: `Файл ${file.name} загружен` });
       await submissionQuery.refetch();
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Не удалось загрузить файл");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось загрузить файл" });
     } finally {
       setBusyItem(null);
       event.target.value = "";
@@ -108,13 +107,12 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
 
   const submitAttempt = async () => {
     if (!current || !window.confirm("Отправить работу преподавателю? После отправки ответы нельзя будет изменить.")) return;
-    setMessage(null);
     try {
       await apiRequest(`/submissions/${current.id}/submit`, { method: "POST" });
       await Promise.all([submissionsQuery.refetch(), submissionQuery.refetch()]);
-      setMessage("Работа отправлена преподавателю");
+      setToast({ id: Date.now(), tone: "success", message: "Работа отправлена преподавателю" });
     } catch (reason) {
-      setMessage(reason instanceof Error ? reason.message : "Не удалось отправить работу");
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось отправить работу" });
     }
   };
 
@@ -127,12 +125,12 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
   const editable = submission.status === "draft";
 
   return <>
+    <Toast notice={toast} onClose={() => setToast(null)} />
     <div className="submission-toolbar">
       <div><StatusBadge status={submission.status} /><span>Попытка {submission.attempt_number} из {assignment.max_attempts}</span></div>
       {editable ? <button className="button button--primary" onClick={() => void submitAttempt()}>Отправить работу</button> : null}
       {!editable && assignment.recipient_status === "changes_requested" && submission.attempt_number < assignment.max_attempts ? <button className="button button--primary" onClick={() => void createAttempt()}>Новая попытка</button> : null}
     </div>
-    {message ? <div className="board-editor__message">{message}</div> : null}
     <div className="assignment-work-list">
       {assignment.items.sort((a, b) => a.position - b.position).map((item, index) => {
         const answer = submission.answers.find((value) => value.item_id === item.id);
