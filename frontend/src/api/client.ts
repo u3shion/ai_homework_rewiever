@@ -1,5 +1,11 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 
+export function apiWebSocketUrl(path: string): string {
+  const apiUrl = new URL(`${API_BASE_URL}${path}`, window.location.origin);
+  apiUrl.protocol = apiUrl.protocol === "https:" ? "wss:" : "ws:";
+  return apiUrl.toString();
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,

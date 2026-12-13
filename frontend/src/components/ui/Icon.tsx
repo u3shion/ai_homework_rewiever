@@ -23,9 +23,12 @@ export type IconName =
   | "plus"
   | "edit"
   | "undo"
+  | "redo"
   | "archive"
   | "trash"
-  | "save";
+  | "save"
+  | "fullscreen"
+  | "fullscreenExit";
 
 const paths: Record<IconName, React.ReactNode> = {
   home: <><path d="m3 11 9-8 9 8" /><path d="M5 10v10h14V10" /><path d="M9 20v-6h6v6" /></>,
@@ -50,9 +53,12 @@ const paths: Record<IconName, React.ReactNode> = {
   plus: <path d="M12 5v14M5 12h14" />,
   edit: <><path d="M4 20h4l11-11-4-4L4 16z" /><path d="m13.5 6.5 4 4" /></>,
   undo: <><path d="M4 8V3m0 5h5" /><path d="M5.5 6.5A8 8 0 1 1 4 14" /></>,
+  redo: <><path d="M20 8V3m0 5h-5" /><path d="M18.5 6.5A8 8 0 1 0 20 14" /></>,
   archive: <><path d="M3 5h18v4H3z" /><path d="M5 9v11h14V9M9 13h6" /></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" /></>,
   save: <><path d="M5 3h12l2 2v16H5z" /><path d="M8 3v6h8V3M8 21v-7h8v7" /></>,
+  fullscreen: <><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5" /></>,
+  fullscreenExit: <><path d="m9 6-6 6 6 6" /><path d="M3 12h18" /></>,
 };
 
 interface IconProps extends SVGProps<SVGSVGElement> {

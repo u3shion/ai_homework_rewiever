@@ -564,6 +564,7 @@ export interface BoardRevision {
   board_id: string;
   version: number;
   saved_by_id: string;
+  saved_by_name: string;
   created_at: string;
 }
 

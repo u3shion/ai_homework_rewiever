@@ -4,7 +4,7 @@
   .course-grid, .assignment-grid, .people-grid, .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .progress-hero { grid-template-columns: 1fr; }
   .progress-summary { grid-template-columns: minmax(280px, .65fr) minmax(0, 1.35fr); }
-  .board-editor-layout { grid-template-columns: minmax(540px, 1fr) 280px; }
+  .board-editor-layout { grid-template-columns: minmax(0, 1fr); }
   .criteria-editor article { grid-template-columns: minmax(150px, 1fr) 100px minmax(170px, 1fr); }
   .course-assignment-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .student-mastery-grid { grid-template-columns: 1fr; }
@@ -89,6 +89,7 @@
   .participant-tile { min-height: 150px; }
   .board-editor__header { align-items: stretch; flex-direction: column; }
   .board-editor__header .button { width: 100%; }
+  .board-editor__actions { width: 100%; justify-content: space-between; }
   .assignment-instructions > div, .ai-review-metrics { grid-template-columns: 1fr; }
   .assignment-option-preview { grid-template-columns: 1fr; }
   .submission-toolbar, .review-publish-bar { align-items: stretch; flex-direction: column; }
