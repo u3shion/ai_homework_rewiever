@@ -11,9 +11,12 @@ from app.core.exceptions import (
     ResourceNotFoundError,
 )
 from app.models.academic import Course, Lesson, LessonStatus
-from app.models.recordings import LessonRecording
+from app.models.jobs import BackgroundJob, JobKind
+from app.models.recordings import LessonRecording, RecordingStatus
 from app.models.user import User, UserRole
+from app.queue.base import JobBroker
 from app.repositories.academic import AcademicRepository
+from app.repositories.jobs import JobRepository
 from app.repositories.recordings import RecordingRepository
 from app.services.audit import add_audit_log
 from app.services.uploads import prepare_upload
@@ -26,6 +29,63 @@ class RecordingService:
         self.storage = storage
         self.academic_repo = AcademicRepository(db)
         self.repo = RecordingRepository(db)
+
+    async def register_automatic_recording(
+        self,
+        lesson_id: uuid.UUID,
+        *,
+        object_key: str,
+        size_bytes: int,
+        duration_seconds: int | None,
+        actor: User,
+        broker: JobBroker,
+    ) -> tuple[LessonRecording, BackgroundJob]:
+        lesson, _ = await self._require_manage_lesson(lesson_id, actor)
+        existing = await self.repo.get_for_lesson(lesson.id)
+        if existing:
+            job = await JobRepository(self.db).get_by_deduplication_key(
+                f"process-lesson-recording:{existing.id}:v1"
+            )
+            if not job:
+                raise ConflictError("This lesson already has a recording")
+            return existing, job
+        recording = LessonRecording(
+            lesson_id=lesson.id,
+            uploaded_by_id=actor.id,
+            object_key=object_key,
+            original_filename=f"lesson-{lesson.id}.mp4",
+            content_type="video/mp4",
+            size_bytes=max(1, size_bytes),
+            checksum_sha256="pending",
+            duration_seconds=duration_seconds,
+            status=RecordingStatus.QUEUED,
+            consent_confirmed_at=lesson.actual_started_at or datetime.now(UTC),
+        )
+        self.db.add(recording)
+        await self.db.flush()
+        job = BackgroundJob(
+            kind=JobKind.PROCESS_LESSON_RECORDING,
+            payload={
+                "recording_id": str(recording.id),
+                "lesson_id": str(lesson.id),
+            },
+            deduplication_key=f"process-lesson-recording:{recording.id}:v1",
+            created_by_id=actor.id,
+            available_at=datetime.now(UTC),
+        )
+        self.db.add(job)
+        await self.db.flush()
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="lesson.automatic_recording_queued",
+            target_type="lesson_recording",
+            target_id=str(recording.id),
+            details={"lesson_id": str(lesson.id), "object_key": object_key},
+        )
+        await self.db.commit()
+        await broker.enqueue(job.id)
+        return recording, job
 
     async def upload(
         self,

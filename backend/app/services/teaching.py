@@ -25,6 +25,7 @@ from app.models.academic import (
 )
 from app.models.student_teacher import StudentTeacher
 from app.models.user import User, UserRole
+from app.queue.base import JobBroker
 from app.repositories.academic import AcademicRepository
 from app.repositories.identity import IdentityRepository
 from app.schemas.academic import (
@@ -43,6 +44,8 @@ from app.schemas.academic import (
     LessonVideoCallTokenRead,
 )
 from app.services.audit import add_audit_log
+from app.services.recordings import RecordingService
+from app.storage.base import ObjectStorage
 from app.video_calls.base import VideoCallGateway
 
 COURSE_TRANSITIONS: dict[CourseStatus, set[CourseStatus]] = {
@@ -355,6 +358,7 @@ class TeachingService:
             raise ConflictError("A video call cannot be created for a closed lesson")
 
         room_name = gateway.room_name(lesson.id)
+        await gateway.ensure_room(room_name)
         lesson.video_call_provider = gateway.provider
         lesson.video_call_external_id = room_name
         lesson.video_call_join_url = gateway.server_url
@@ -420,28 +424,91 @@ class TeachingService:
         await self.db.commit()
         return lesson
 
-    async def start_lesson(self, lesson_id: uuid.UUID, actor: User) -> Lesson:
+    async def start_lesson(
+        self,
+        lesson_id: uuid.UUID,
+        actor: User,
+        gateway: VideoCallGateway,
+        storage: ObjectStorage,
+    ) -> Lesson:
         lesson, _ = await self._get_managed_lesson(lesson_id, actor)
         if lesson.status is not LessonStatus.SCHEDULED:
             raise ConflictError("Only a scheduled lesson can be started")
+        await storage.ensure_ready()
+        room_name = lesson.video_call_external_id or gateway.room_name(lesson.id)
+        object_key = f"lessons/{lesson.id}/recordings/{uuid.uuid4()}.mp4"
+        egress_id = await gateway.start_recording(
+            room_name=room_name,
+            object_key=object_key,
+        )
+        lesson.video_call_provider = gateway.provider
+        lesson.video_call_external_id = room_name
+        lesson.video_call_join_url = gateway.server_url
+        lesson.video_call_created_at = lesson.video_call_created_at or datetime.now(UTC)
+        lesson.video_call_egress_id = egress_id
+        lesson.video_call_recording_object_key = object_key
         lesson.status = LessonStatus.IN_PROGRESS
         lesson.actual_started_at = datetime.now(UTC)
         await self._audit_lesson_transition(lesson, actor, "lesson.started")
         return lesson
 
-    async def complete_lesson(self, lesson_id: uuid.UUID, actor: User) -> Lesson:
+    async def complete_lesson(
+        self,
+        lesson_id: uuid.UUID,
+        actor: User,
+        gateway: VideoCallGateway,
+        storage: ObjectStorage,
+        broker: JobBroker,
+    ) -> Lesson:
         lesson, _ = await self._get_managed_lesson(lesson_id, actor)
         if lesson.status is not LessonStatus.IN_PROGRESS:
             raise ConflictError("Only an in-progress lesson can be completed")
+        if not lesson.video_call_egress_id or not lesson.video_call_recording_object_key:
+            raise ConflictError("The automatic lesson recording was not started")
+        recording_result = await gateway.stop_recording(
+            egress_id=lesson.video_call_egress_id,
+            object_key=lesson.video_call_recording_object_key,
+        )
         lesson.status = LessonStatus.COMPLETED
         lesson.actual_ended_at = datetime.now(UTC)
-        await self._audit_lesson_transition(lesson, actor, "lesson.completed")
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="lesson.completed",
+            target_type="lesson",
+            target_id=str(lesson.id),
+        )
+        await RecordingService(self.db, storage).register_automatic_recording(
+            lesson.id,
+            object_key=recording_result.object_key,
+            size_bytes=recording_result.size_bytes,
+            duration_seconds=recording_result.duration_seconds,
+            actor=actor,
+            broker=broker,
+        )
+        await self.db.refresh(lesson)
         return lesson
 
-    async def cancel_lesson(self, lesson_id: uuid.UUID, actor: User) -> Lesson:
+    async def cancel_lesson(
+        self,
+        lesson_id: uuid.UUID,
+        actor: User,
+        gateway: VideoCallGateway,
+        storage: ObjectStorage,
+    ) -> Lesson:
         lesson, _ = await self._get_managed_lesson(lesson_id, actor)
         if lesson.status not in {LessonStatus.SCHEDULED, LessonStatus.IN_PROGRESS}:
             raise ConflictError("This lesson can no longer be cancelled")
+        if lesson.status is LessonStatus.IN_PROGRESS:
+            if not lesson.video_call_egress_id or not lesson.video_call_recording_object_key:
+                raise ConflictError("The automatic lesson recording was not started")
+            recording_result = await gateway.stop_recording(
+                egress_id=lesson.video_call_egress_id,
+                object_key=lesson.video_call_recording_object_key,
+            )
+            await storage.delete_object(recording_result.object_key)
+            lesson.video_call_egress_id = None
+            lesson.video_call_recording_object_key = None
         lesson.status = LessonStatus.CANCELLED
         if lesson.actual_started_at:
             lesson.actual_ended_at = datetime.now(UTC)

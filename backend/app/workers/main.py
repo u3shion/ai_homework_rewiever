@@ -13,6 +13,7 @@ from app.practice_assignment.ollama import OllamaPracticeAssignmentGenerator
 from app.queue.redis import RedisJobBroker
 from app.repositories.jobs import JobRepository
 from app.services.job_runner import JobRunner
+from app.speaker_resolution.ollama import OllamaSpeakerRoleResolver
 from app.storage.s3 import S3ObjectStorage
 from app.transcription.faster_whisper import FasterWhisperTranscriber
 
@@ -69,6 +70,14 @@ async def run_worker() -> None:
         context_length=settings.ollama_context_length,
         max_output_tokens=settings.ollama_max_output_tokens,
     )
+    speaker_role_resolver = OllamaSpeakerRoleResolver(
+        base_url=settings.ollama_base_url,
+        model_name=settings.ollama_model_name,
+        timeout_seconds=settings.ollama_timeout_seconds,
+        keep_alive=settings.ollama_keep_alive,
+        context_length=settings.ollama_context_length,
+        max_output_tokens=settings.ollama_max_output_tokens,
+    )
     diarizer = PyannoteSpeakerDiarizer(
         model_name=settings.diarization_model_name,
         token=settings.huggingface_token,
@@ -101,6 +110,7 @@ async def run_worker() -> None:
                         ai_reviewer,
                         learning_plan_generator,
                         practice_assignment_generator,
+                        speaker_role_resolver,
                     ).run(job_id)
                     if job:
                         logger.info(

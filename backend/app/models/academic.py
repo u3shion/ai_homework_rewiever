@@ -193,6 +193,8 @@ class Lesson(Base):
     video_call_external_id: Mapped[str | None] = mapped_column(String(128))
     video_call_join_url: Mapped[str | None] = mapped_column(String(2048))
     video_call_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    video_call_egress_id: Mapped[str | None] = mapped_column(String(128))
+    video_call_recording_object_key: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

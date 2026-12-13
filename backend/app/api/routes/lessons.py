@@ -72,23 +72,40 @@ async def update_lesson(
 
 @router.post("/{lesson_id}/start", response_model=LessonRead)
 async def start_lesson(
-    lesson_id: uuid.UUID, actor: TeacherOrAdminUser, db: DbSession
+    lesson_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    gateway: VideoCalls,
+    storage: Storage,
 ) -> LessonRead:
-    return await TeachingService(db).start_lesson(lesson_id, actor)
+    return await TeachingService(db).start_lesson(lesson_id, actor, gateway, storage)
 
 
 @router.post("/{lesson_id}/complete", response_model=LessonRead)
 async def complete_lesson(
-    lesson_id: uuid.UUID, actor: TeacherOrAdminUser, db: DbSession
+    lesson_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    gateway: VideoCalls,
+    storage: Storage,
+    broker: Broker,
 ) -> LessonRead:
-    return await TeachingService(db).complete_lesson(lesson_id, actor)
+    return await TeachingService(db).complete_lesson(
+        lesson_id, actor, gateway, storage, broker
+    )
 
 
 @router.post("/{lesson_id}/cancel", response_model=LessonRead)
 async def cancel_lesson(
-    lesson_id: uuid.UUID, actor: TeacherOrAdminUser, db: DbSession
+    lesson_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    gateway: VideoCalls,
+    storage: Storage,
 ) -> LessonRead:
-    return await TeachingService(db).cancel_lesson(lesson_id, actor)
+    return await TeachingService(db).cancel_lesson(
+        lesson_id, actor, gateway, storage
+    )
 
 
 @router.post(

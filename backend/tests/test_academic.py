@@ -230,6 +230,118 @@ async def test_lesson_livekit_room_is_created_once_and_participants_receive_toke
     assert forbidden.status_code == 403
 
 
+async def test_cancelling_started_lesson_stops_and_removes_recording(
+    client: AsyncClient,
+    db: AsyncSession,
+    storage,
+    video_call_gateway,
+) -> None:
+    teacher, _, _, course = await prepare_admin_course(client, db)
+    start = datetime(2026, 12, 12, 17, 0, tzinfo=UTC)
+    lesson_response = await client.post(
+        f"/api/v1/courses/{course['id']}/lessons",
+        json={
+            "title": "Cancelled recorded lesson",
+            "scheduled_start_at": start.isoformat(),
+            "scheduled_end_at": (start + timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert lesson_response.status_code == 201, lesson_response.text
+    lesson_id = lesson_response.json()["id"]
+
+    await logout(client)
+    await login(client, teacher.email)
+    started = await client.post(f"/api/v1/lessons/{lesson_id}/start")
+    assert started.status_code == 200, started.text
+    assert video_call_gateway.recording_object_key is not None
+    storage.objects[video_call_gateway.recording_object_key] = b"fake mp4"
+
+    cancelled = await client.post(f"/api/v1/lessons/{lesson_id}/cancel")
+
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    assert video_call_gateway.recording_object_key not in storage.objects
+
+
+async def test_completed_livekit_lesson_is_automatically_processed_and_analyzed(
+    client: AsyncClient,
+    db: AsyncSession,
+    storage,
+    broker,
+    transcriber,
+    diarizer,
+    analyzer,
+    speaker_role_resolver,
+    video_call_gateway,
+) -> None:
+    _, student, subject, course = await prepare_admin_course(client, db)
+    topic_response = await client.post(
+        f"/api/v1/subjects/{subject['id']}/topics",
+        json={"title": "Квадратные уравнения", "position": 1},
+    )
+    assert topic_response.status_code == 201, topic_response.text
+    topic = topic_response.json()
+    start = datetime(2026, 12, 13, 15, 0, tzinfo=UTC)
+    lesson_response = await client.post(
+        f"/api/v1/courses/{course['id']}/lessons",
+        json={
+            "title": "Automatically recorded lesson",
+            "scheduled_start_at": start.isoformat(),
+            "scheduled_end_at": (start + timedelta(hours=1)).isoformat(),
+            "topic_ids": [topic["id"]],
+        },
+    )
+    assert lesson_response.status_code == 201, lesson_response.text
+    lesson_id = lesson_response.json()["id"]
+
+    started = await client.post(f"/api/v1/lessons/{lesson_id}/start")
+    assert started.status_code == 200, started.text
+    assert video_call_gateway.recording_object_key is not None
+    video = b"fake-livekit-mp4"
+    storage.objects[video_call_gateway.recording_object_key] = video
+
+    completed = await client.post(f"/api/v1/lessons/{lesson_id}/complete")
+    assert completed.status_code == 200, completed.text
+    listing = await client.get(f"/api/v1/lessons/{lesson_id}/recordings")
+    assert listing.status_code == 200, listing.text
+    recording = listing.json()[0]
+    assert recording["status"] == "queued"
+    assert recording["content_type"] == "video/mp4"
+    assert broker.job_ids
+
+    pipeline_job = await JobRunner(
+        db,
+        storage,
+        broker,
+        transcriber,
+        analyzer,
+        diarizer=diarizer,
+        speaker_role_resolver=speaker_role_resolver,
+    ).run(broker.job_ids[-1])
+    assert pipeline_job is not None
+    assert pipeline_job.status.value == "succeeded"
+    assert pipeline_job.result["speakers_resolved"] is True
+    assert transcriber.received_audio == video
+    assert diarizer.received_audio == video
+    assert speaker_role_resolver.context is not None
+
+    listing = await client.get(f"/api/v1/lessons/{lesson_id}/recordings")
+    assert listing.json()[0]["status"] == "ready"
+    transcript = await client.get(
+        f"/api/v1/lessons/{lesson_id}/recordings/{recording['id']}/transcript"
+    )
+    assert transcript.status_code == 200, transcript.text
+    assert {speaker["display_name"] for speaker in transcript.json()["speakers"]} == {
+        "Anna Teacher",
+        "Mikhail Student",
+    }
+    analysis = await client.get(
+        f"/api/v1/lessons/{lesson_id}/students/{student.id}/analysis"
+    )
+    assert analysis.status_code == 200, analysis.text
+    assert analysis.json()["topic_assessments"][0]["mastery_score"] == 72
+
+
 async def test_lesson_audio_recording_requires_consent_and_respects_access(
     client: AsyncClient, db: AsyncSession, storage, broker, transcriber, diarizer, analyzer
 ) -> None:

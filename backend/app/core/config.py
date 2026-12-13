@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     livekit_api_key: str = "devkey"
     livekit_api_secret: SecretStr = SecretStr("edulens-local-livekit-secret-change-me")
     livekit_token_ttl_minutes: int = Field(default=120, ge=5, le=1440)
+    livekit_egress_s3_endpoint: str = "http://minio:9000"
+    livekit_egress_stop_timeout_seconds: int = Field(default=60, ge=10, le=300)
 
     @model_validator(mode="after")
     def validate_diarization_speaker_limits(self) -> "Settings":

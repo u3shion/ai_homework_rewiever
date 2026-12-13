@@ -39,12 +39,18 @@ from app.practice_assignment.schemas import (
     PracticeCriterionOutput,
     PracticeItemOutput,
 )
+from app.speaker_resolution.base import SpeakerResolutionContext
+from app.speaker_resolution.schemas import SpeakerResolutionOutput
 from app.transcription.base import TranscriptionResult, TranscriptSegment
+from app.video_calls.base import VideoRecordingResult
 
 
 class InMemoryObjectStorage:
     def __init__(self) -> None:
         self.objects: dict[str, bytes] = {}
+
+    async def ensure_ready(self) -> None:
+        return None
 
     async def put_file(
         self,
@@ -88,9 +94,32 @@ class FakeVideoCallGateway:
 
     def __init__(self) -> None:
         self.token_count = 0
+        self.rooms: set[str] = set()
+        self.recording_object_key: str | None = None
+        self.egress_id = "egress-test-1"
 
     def room_name(self, lesson_id: uuid.UUID) -> str:
         return f"lesson-{lesson_id}"
+
+    async def ensure_room(self, room_name: str) -> None:
+        self.rooms.add(room_name)
+
+    async def start_recording(self, *, room_name: str, object_key: str) -> str:
+        await self.ensure_room(room_name)
+        self.recording_object_key = object_key
+        return self.egress_id
+
+    async def stop_recording(
+        self, *, egress_id: str, object_key: str
+    ) -> VideoRecordingResult:
+        assert egress_id == self.egress_id
+        assert object_key == self.recording_object_key
+        return VideoRecordingResult(
+            egress_id=egress_id,
+            object_key=object_key,
+            size_bytes=128,
+            duration_seconds=60,
+        )
 
     def create_join_token(
         self,
@@ -290,6 +319,26 @@ class FakeLearningPlanGenerator:
         )
 
 
+class FakeSpeakerRoleResolver:
+    provider = "fake-llm"
+    model_name = "test-speaker-resolution-model"
+    prompt_version = "test-v1"
+
+    def __init__(self) -> None:
+        self.context: SpeakerResolutionContext | None = None
+
+    async def resolve(
+        self, context: SpeakerResolutionContext
+    ) -> SpeakerResolutionOutput:
+        self.context = context
+        return SpeakerResolutionOutput(
+            teacher_speaker_label="SPEAKER_00",
+            student_speaker_label="SPEAKER_01",
+            confidence=0.9,
+            reasoning="Первый говорящий объясняет, второй отвечает.",
+        )
+
+
 class FakePracticeAssignmentGenerator:
     provider = "fake-llm"
     model_name = "test-practice-assignment-model"
@@ -398,6 +447,11 @@ def diarizer() -> FakeSpeakerDiarizer:
 @pytest.fixture
 def analyzer() -> FakeLessonAnalyzer:
     return FakeLessonAnalyzer()
+
+
+@pytest.fixture
+def speaker_role_resolver() -> FakeSpeakerRoleResolver:
+    return FakeSpeakerRoleResolver()
 
 
 @pytest.fixture

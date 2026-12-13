@@ -27,6 +27,7 @@ from app.learning_plan.base import (
     LearningPlanTopicContext,
 )
 from app.learning_plan.normalization import normalize_learning_plan_output
+from app.models.academic import ParticipantRole
 from app.models.ai_reviews import (
     AIReviewCriterionAssessment,
     AIReviewDraft,
@@ -50,7 +51,7 @@ from app.models.learning_plans import (
     LearningPlanItemSource,
     LearningPlanPriority,
 )
-from app.models.recordings import LessonTranscript, RecordingStatus
+from app.models.recordings import LessonTranscript, RecordingStatus, TranscriptSpeaker
 from app.models.user import User, UserRole
 from app.practice_assignment.base import (
     PracticeAssignmentContext,
@@ -68,6 +69,7 @@ from app.repositories.recordings import RecordingRepository
 from app.repositories.transcripts import TranscriptRepository
 from app.services.audit import add_audit_log
 from app.services.mastery import MasteryService
+from app.speaker_resolution.base import SpeakerResolutionContext, SpeakerRoleResolver
 from app.storage.base import ObjectStorage
 from app.transcription.base import Transcriber, TranscriptionResult
 
@@ -85,6 +87,7 @@ class JobRunner:
         ai_reviewer: SubmissionAIReviewAnalyzer | None = None,
         learning_plan_generator: LearningPlanGenerator | None = None,
         practice_assignment_generator: PracticeAssignmentGenerator | None = None,
+        speaker_role_resolver: SpeakerRoleResolver | None = None,
     ) -> None:
         self.db = db
         self.storage = storage
@@ -96,6 +99,7 @@ class JobRunner:
         self.ai_reviewer = ai_reviewer
         self.learning_plan_generator = learning_plan_generator
         self.practice_assignment_generator = practice_assignment_generator
+        self.speaker_role_resolver = speaker_role_resolver
         self.repo = JobRepository(db)
         self.academic_repo = AcademicRepository(db)
         self.analysis_repo = AnalysisRepository(db)
@@ -152,7 +156,131 @@ class JobRunner:
             return await self._generate_learning_plan(job)
         if job.kind is JobKind.GENERATE_PRACTICE_ASSIGNMENT:
             return await self._generate_practice_assignment(job)
+        if job.kind is JobKind.PROCESS_LESSON_RECORDING:
+            return await self._process_lesson_recording(job)
         raise RuntimeError(f"Unsupported background job kind: {job.kind.value}")
+
+    async def _process_lesson_recording(
+        self, job: BackgroundJob
+    ) -> dict[str, object]:
+        recording_id = uuid.UUID(str(job.payload["recording_id"]))
+        lesson_id = uuid.UUID(str(job.payload["lesson_id"]))
+        recording = await self.recording_repo.get(recording_id)
+        if not recording or recording.lesson_id != lesson_id:
+            raise RuntimeError("Automatic lesson recording no longer exists")
+        recording.status = RecordingStatus.PROCESSING
+        recording.processing_error = None
+        await self.db.commit()
+        size_bytes, checksum_sha256 = await asyncio.to_thread(
+            self._inspect_object, recording.object_key
+        )
+        if size_bytes <= 0:
+            raise RuntimeError("LiveKit produced an empty lesson recording")
+        recording.size_bytes = size_bytes
+        recording.checksum_sha256 = checksum_sha256
+        await self.db.commit()
+
+        transcription = await self._transcribe_recording(job)
+        transcript_id = uuid.UUID(str(transcription["transcript_id"]))
+        job.payload = {**job.payload, "transcript_id": str(transcript_id)}
+        recording.status = RecordingStatus.PROCESSING
+        await self.db.commit()
+        diarization = await self._diarize_recording(job)
+        speaker_resolution = await self._resolve_one_on_one_speakers(
+            lesson_id=lesson_id,
+            transcript_id=transcript_id,
+            actor_id=job.created_by_id,
+        )
+
+        participant_rows = await self.academic_repo.list_lesson_participants(lesson_id)
+        analysis_ids: list[str] = []
+        for participant, user in participant_rows:
+            if participant.role is not ParticipantRole.STUDENT:
+                continue
+            job.payload = {
+                **job.payload,
+                "student_id": str(user.id),
+                "transcript_id": str(transcript_id),
+            }
+            result = await self._analyze_lesson(job)
+            analysis_ids.append(str(result["analysis_id"]))
+        recording.status = RecordingStatus.READY
+        recording.processing_error = None
+        await self.db.flush()
+        return {
+            "recording_id": str(recording.id),
+            "transcript_id": str(transcript_id),
+            "speaker_count": diarization["speaker_count"],
+            "speakers_resolved": speaker_resolution,
+            "analysis_ids": analysis_ids,
+        }
+
+    async def _resolve_one_on_one_speakers(
+        self,
+        *,
+        lesson_id: uuid.UUID,
+        transcript_id: uuid.UUID,
+        actor_id: uuid.UUID | None,
+    ) -> bool:
+        if self.speaker_role_resolver is None:
+            return False
+        transcript = await self.transcript_repo.get(transcript_id)
+        if not transcript:
+            return False
+        participant_rows = await self.academic_repo.list_lesson_participants(lesson_id)
+        teachers = [
+            user
+            for participant, user in participant_rows
+            if participant.role is ParticipantRole.TEACHER
+        ]
+        students = [
+            user
+            for participant, user in participant_rows
+            if participant.role is ParticipantRole.STUDENT
+        ]
+        labels = sorted(
+            {
+                str(segment.get("speaker_label"))
+                for segment in transcript.segments
+                if segment.get("speaker_label")
+            }
+        )
+        if len(teachers) != 1 or len(students) != 1 or len(labels) != 2:
+            return False
+        resolution = await self.speaker_role_resolver.resolve(
+            SpeakerResolutionContext(
+                transcript=self._format_transcript(transcript, {}),
+                speaker_labels=labels,
+                teacher_name=teachers[0].full_name,
+                student_name=students[0].full_name,
+            )
+        )
+        resolved_labels = {
+            resolution.teacher_speaker_label,
+            resolution.student_speaker_label,
+        }
+        if resolved_labels != set(labels) or resolution.confidence < 0.45:
+            return False
+        assigned_by_id = actor_id or teachers[0].id
+        self.db.add_all(
+            [
+                TranscriptSpeaker(
+                    transcript_id=transcript.id,
+                    speaker_label=resolution.teacher_speaker_label,
+                    user_id=teachers[0].id,
+                    assigned_by_id=assigned_by_id,
+                ),
+                TranscriptSpeaker(
+                    transcript_id=transcript.id,
+                    speaker_label=resolution.student_speaker_label,
+                    user_id=students[0].id,
+                    assigned_by_id=assigned_by_id,
+                ),
+            ]
+        )
+        transcript.speaker_revision += 1
+        await self.db.flush()
+        return True
 
     async def _prepare_recording(self, job: BackgroundJob) -> dict[str, object]:
         recording_id = uuid.UUID(str(job.payload["recording_id"]))
@@ -764,7 +892,11 @@ class JobRunner:
         job.status = JobStatus.QUEUED if retry else JobStatus.FAILED
         job.last_error = message
         job.finished_at = None if retry else datetime.now(UTC)
-        if job.kind in {JobKind.PREPARE_RECORDING, JobKind.TRANSCRIBE_RECORDING}:
+        if job.kind in {
+            JobKind.PREPARE_RECORDING,
+            JobKind.TRANSCRIBE_RECORDING,
+            JobKind.PROCESS_LESSON_RECORDING,
+        }:
             recording_id = uuid.UUID(str(job.payload["recording_id"]))
             recording = await self.recording_repo.get(recording_id)
             if recording:
