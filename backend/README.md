@@ -12,6 +12,8 @@ Backend платформы: пользователи и роли, безопас
 занятий, чтобы показать текущий уровень, уверенность и динамику ученика.
 По этой карте локальная LLM создаёт версионируемый черновик учебного плана: преподаватель
 может изменить его перед публикацией, а ученик — отмечать прогресс по опубликованным пунктам.
+Из опубликованного пункта плана преподаватель может сгенерировать персональное дополнительное
+задание с вопросами, эталонными ответами и критериями проверки.
 
 ## Структура
 
@@ -27,6 +29,9 @@ Backend платформы: пользователи и роли, безопас
 - `app/ai_review` — схема, нормализация и Ollama-клиент AI-проверки домашних работ;
 - `app/mastery` — типы и чистый расчёт карты знаний по свидетельствам;
 - `app/learning_plan` — контракт, нормализация и Ollama-клиент генерации учебного плана;
+- `app/practice_assignment` — генерация персональных заданий из учебного плана;
+- `app/video_calls` — выдача короткоживущих токенов для self-hosted LiveKit;
+- `app/models/boards.py`, `app/services/boards.py` — доски ученика, версии и права доступа;
 - `app/workers` — фоновая обработка записей;
 - `alembic` — версионируемые миграции;
 - `tests` — интеграционные тесты API.
@@ -44,6 +49,19 @@ uv run alembic upgrade head
 uv run python -m app.scripts.create_admin --email admin@example.com --full-name "Administrator"
 uv run uvicorn app.main:app --reload
 ```
+
+Готовый демонстрационный сценарий создаётся отдельной идемпотентной командой:
+
+```bash
+uv run python -m app.scripts.seed_demo
+```
+
+Она доступна только вне production и создаёт аккаунты
+`demo.teacher@example.com` и `demo.student@example.com` с паролем
+`Demo12345!`, а также курс, занятие, проверенные и активную домашние работы,
+карту знаний, учебный план и доску. Повторный запуск не дублирует данные.
+Пароль можно переопределить через `EDULENS_DEMO_PASSWORD` или `--password`;
+повторный запуск восстановит его только для изолированных demo-аккаунтов.
 
 Документация API будет доступна по адресу `http://127.0.0.1:8000/docs`.
 
@@ -82,12 +100,24 @@ uv run uvicorn app.main:app --reload
 - `DELETE /api/v1/learning-plans/{plan_id}/items/{item_id}`
 - `POST /api/v1/learning-plans/{plan_id}/publish`
 - `PUT /api/v1/learning-plans/{plan_id}/items/{item_id}/status`
+- `POST /api/v1/learning-plans/{plan_id}/items/{item_id}/generate-assignment`
+- `POST /api/v1/courses/{course_id}/students/{student_id}/boards`
+- `GET /api/v1/courses/{course_id}/students/{student_id}/boards`
+- `GET /api/v1/boards/{board_id}`
+- `PATCH /api/v1/boards/{board_id}`
+- `PUT /api/v1/boards/{board_id}/state`
+- `GET /api/v1/boards/{board_id}/revisions`
+- `POST /api/v1/boards/{board_id}/revisions/{revision_id}/restore`
+- `DELETE /api/v1/boards/{board_id}`
+- `GET /api/v1/dashboard/student`
+- `GET /api/v1/dashboard/teacher`
 - `POST /api/v1/courses/{course_id}/lessons`
 - `GET /api/v1/lessons`
 - `GET /api/v1/lessons/{lesson_id}`
 - `POST /api/v1/lessons/{lesson_id}/start`
 - `POST /api/v1/lessons/{lesson_id}/complete`
 - `POST /api/v1/lessons/{lesson_id}/cancel`
+- `POST /api/v1/lessons/{lesson_id}/video-call`
 - `POST /api/v1/lessons/{lesson_id}/recordings`
 - `GET /api/v1/lessons/{lesson_id}/recordings`
 - `GET /api/v1/lessons/{lesson_id}/recordings/{recording_id}/download`
@@ -170,6 +200,13 @@ AI-проверку может запустить только преподав�
 `todo`, `in_progress`, `completed` и `skipped`; выполненные пункты учитываются при следующей
 генерации и не предлагаются повторно.
 
+Дополнительное задание генерируется только из опубликованного и ещё не завершённого пункта
+плана. Worker создаёт обычный `Assignment` со статусом `draft`, поэтому преподаватель может
+редактировать его существующими API. Задание хранит ссылку на исходный пункт плана и целевого
+ученика. При публикации пустое тело `{}` автоматически выбирает этого ученика; расширить
+персональное задание на весь курс нельзя. В MVP генератор создаёт только текстовые и тестовые
+вопросы, не запускает программный код и всегда сохраняет эталоны отдельно от ученического API.
+
 Вложения передаются как `multipart/form-data`, сохраняются в MinIO, проверяются по размеру
 и типу, а в PostgreSQL записываются размер, SHA-256, MIME-тип и ключ объекта. Скачивание
 проходит через API после проверки прав доступа. Удалять вложение ученик может только до
@@ -180,6 +217,18 @@ AI-проверку может запустить только преподав�
 При загрузке требуется явное подтверждение согласия участников на запись. Статусы записи
 отражают весь путь обработки: `uploaded`, `queued`, `processing`, `transcribing`, `ready`,
 `failed`.
+
+Видеозвонки работают через self-hosted LiveKit из Docker Compose. Преподаватель создаёт
+комнату запросом `POST /api/v1/lessons/{lesson_id}/video-call`, после чего любой участник
+занятия получает персональный короткоживущий токен через
+`POST /api/v1/lessons/{lesson_id}/video-call/token`. Секрет LiveKit остаётся только на backend.
+Для локальной разработки используются `ws://localhost:7880`, ключ `devkey` и локальный секрет
+из `.env.example`; backend и контейнер LiveKit получают одну и ту же пару ключей. Если frontend
+открывается с другого устройства в локальной сети, укажите в `EDULENS_LIVEKIT_URL` адрес вида
+`ws://192.168.1.47:7880`, а в `EDULENS_LIVEKIT_NODE_IP` — `192.168.1.47`. При локальном запуске
+через Docker Desktop `EDULENS_LIVEKIT_NODE_IP=127.0.0.1` не позволяет серверу рекламировать
+недоступный браузеру внутренний адрес контейнера. Для доступа через интернет нужен домен, TLS
+и URL вида `wss://...`.
 
 Фоновая обработка использует Redis как очередь пробуждения и PostgreSQL как источник
 состояния. Поэтому ожидающие задания восстанавливаются worker-процессом после перезапуска.
