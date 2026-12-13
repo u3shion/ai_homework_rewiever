@@ -27,8 +27,18 @@ export type IconName =
   | "archive"
   | "trash"
   | "save"
+  | "download"
   | "fullscreen"
-  | "fullscreenExit";
+  | "fullscreenExit"
+  | "subjectMath"
+  | "subjectBiology"
+  | "subjectLanguage"
+  | "subjectLiterature"
+  | "subjectPhysics"
+  | "subjectChemistry"
+  | "subjectHistory"
+  | "subjectGeography"
+  | "subjectInformatics";
 
 const paths: Record<IconName, React.ReactNode> = {
   home: <><path d="m3 11 9-8 9 8" /><path d="M5 10v10h14V10" /><path d="M9 20v-6h6v6" /></>,
@@ -57,8 +67,18 @@ const paths: Record<IconName, React.ReactNode> = {
   archive: <><path d="M3 5h18v4H3z" /><path d="M5 9v11h14V9M9 13h6" /></>,
   trash: <><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5" /></>,
   save: <><path d="M5 3h12l2 2v16H5z" /><path d="M8 3v6h8V3M8 21v-7h8v7" /></>,
+  download: <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></>,
   fullscreen: <><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5" /></>,
   fullscreenExit: <><path d="m9 6-6 6 6 6" /><path d="M3 12h18" /></>,
+  subjectMath: <><rect x="3" y="3" width="18" height="18" rx="4" /><path d="M7 8h4M9 6v4M14.5 7.5h3M7 15h4M14.5 13.5l3 3M17.5 13.5l-3 3" /></>,
+  subjectBiology: <><path d="M19 4C11 4 5 8 5 15c0 3 2 5 5 5 7 0 10-8 9-16Z" /><path d="M5 20c2-5 5-8 10-11" /><path d="M10 15c1 0 3 1 4 2M11 12c0-1 0-2-1-3" /></>,
+  subjectLanguage: <><path d="m4 19 6-14 6 14M6 15h8" /><path d="M16 7h5M18.5 7v12M16 19h5" /></>,
+  subjectLiterature: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v17H6.5A2.5 2.5 0 0 0 4 22Z" /><path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v17h5.5A2.5 2.5 0 0 1 20 22Z" /></>,
+  subjectPhysics: <><circle cx="12" cy="12" r="1.7" /><ellipse cx="12" cy="12" rx="9" ry="3.5" /><ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(60 12 12)" /><ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(120 12 12)" /></>,
+  subjectChemistry: <><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3" /><path d="M7.5 16h9M9 13h6" /></>,
+  subjectHistory: <><path d="M3 8h18L12 3 3 8ZM5 20h14M4 17h16M6 8v9M10 8v9M14 8v9M18 8v9" /></>,
+  subjectGeography: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
+  subjectInformatics: <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m9 9-3 3 3 3M15 9l3 3-3 3M13 8l-2 8" /></>,
 };
 
 interface IconProps extends SVGProps<SVGSVGElement> {

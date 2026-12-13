@@ -13,6 +13,7 @@ import {
 import { ErrorState, PageLoader } from "../components/ui/AsyncState";
 import { Badge } from "../components/ui/Badge";
 import { Icon } from "../components/ui/Icon";
+import { Toast, type ToastNotice } from "../components/ui/Toast";
 import { useApiQuery } from "../hooks/useApiQuery";
 
 const connectionLabel: Record<BoardConnectionState, string> = {
@@ -27,7 +28,7 @@ export function BoardEditorPage() {
   const [sceneState, setSceneState] = useState<Record<string, unknown> | null>(null);
   const [connection, setConnection] = useState<BoardConnectionState>("connecting");
   const [participants, setParticipants] = useState<BoardParticipant[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastNotice | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [historyAction, setHistoryAction] = useState<BoardHistoryAction | null>(null);
   const [historyState, setHistoryState] = useState<BoardHistoryState>({ canUndo: false, canRedo: false });
@@ -47,9 +48,7 @@ export function BoardEditorPage() {
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
   }, []);
 
-  const handleCommit = useCallback((_version: number, _state: Record<string, unknown>) => {
-    setMessage(null);
-  }, []);
+  const handleCommit = useCallback((_version: number, _state: Record<string, unknown>) => {}, []);
 
   const runHistoryAction = (type: BoardHistoryAction["type"]) => {
     setHistoryAction((current) => ({ type, nonce: (current?.nonce ?? 0) + 1 }));
@@ -63,7 +62,7 @@ export function BoardEditorPage() {
         await workspaceRef.current?.requestFullscreen();
       }
     } catch {
-      setMessage("Не удалось изменить полноэкранный режим доски");
+      setToast({ id: Date.now(), tone: "error", message: "Не удалось изменить полноэкранный режим доски" });
     }
   };
 
@@ -114,7 +113,7 @@ export function BoardEditorPage() {
         </div>
       </div>
       {isArchived ? <div className="form-error">Доска находится в архиве и доступна только для просмотра.</div> : null}
-      {message ? <div className="board-editor__message">{message}</div> : null}
+      <Toast notice={toast} onClose={() => setToast(null)} />
 
       <main ref={workspaceRef} id="workspace" className="board-workspace anchored-section">
         {isFullscreen ? (
@@ -157,7 +156,7 @@ export function BoardEditorPage() {
           onConnectionChange={setConnection}
           onParticipantsChange={setParticipants}
           onCommit={handleCommit}
-          onError={setMessage}
+          onError={(message) => setToast({ id: Date.now(), tone: "error", message })}
           historyAction={historyAction}
           onHistoryStateChange={setHistoryState}
         />

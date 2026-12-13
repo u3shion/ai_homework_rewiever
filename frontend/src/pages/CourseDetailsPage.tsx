@@ -37,14 +37,15 @@ export function CourseDetailsPage() {
       setSelectedStudentId(user.id);
       return;
     }
-    if (!studentsQuery.data?.some((item) => item.student.id === selectedStudentId)) setSelectedStudentId(studentsQuery.data?.[0]?.student.id ?? "");
+    if (selectedStudentId && !studentsQuery.data?.some((item) => item.student.id === selectedStudentId)) setSelectedStudentId("");
   }, [selectedStudentId, studentsQuery.data, user?.id, user?.role]);
 
   const boardsQuery = useApiQuery(
     async () => {
-      if (!selectedStudentId) return [];
       try {
-        return await apiRequest<Board[]>(`/courses/${courseId}/students/${selectedStudentId}/boards`);
+        const search = new URLSearchParams({ course_id: courseId });
+        if (selectedStudentId) search.set("student_id", selectedStudentId);
+        return await apiRequest<Board[]>(`/boards?${search.toString()}`);
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) return [];
         throw error;
@@ -93,7 +94,7 @@ export function CourseDetailsPage() {
 
       <section id="boards" className="course-section anchored-section">
         <div className="section-heading"><div><span className="eyebrow">Рабочие материалы</span><h2>Интерактивные доски</h2></div><Link to="/boards">Все доски</Link></div>
-        {isTeacher && students.length ? <div className="course-student-select"><StudentSearch students={students.map(({ student }) => student)} value={selectedStudentId} onChange={setSelectedStudentId} label="Ученик" /></div> : null}
+        {isTeacher && students.length ? <div className="course-student-select"><StudentSearch students={students.map(({ student }) => student)} value={selectedStudentId} onChange={setSelectedStudentId} label="Ученик" placeholder="Введите имя" /></div> : null}
         {boardsQuery.loading ? <PageLoader /> : boardsQuery.error ? <ErrorState message={boardsQuery.error} onRetry={() => void boardsQuery.refetch()} /> : boardsQuery.data?.length ? <div className="course-board-list">{boardsQuery.data.slice(0, 4).map((board) => <Link to={`/boards/${board.id}`} key={board.id}><span className="course-board-list__preview"><Icon name="board" size={27} /></span><div><Badge tone="success">Версия {board.state_version}</Badge><h3>{board.title}</h3><p>Обновлено {formatDateTime(board.updated_at)}</p></div><Icon name="chevron" /></Link>)}</div> : <EmptyState title="Досок пока нет" text="Создайте доску в разделе материалов курса." />}
       </section>
     </div>

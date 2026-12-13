@@ -546,6 +546,7 @@ export interface Board {
   id: string;
   course_id: string;
   student_id: string;
+  student_ids: string[];
   created_by_id: string;
   updated_by_id: string;
   title: string;

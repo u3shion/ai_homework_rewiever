@@ -14,10 +14,12 @@
   :root { --sidebar-width: 272px; }
   .sidebar { transform: translateX(-100%); transition: transform .22s ease; }
   .sidebar.is-open { transform: translateX(0); }
+  .sidebar__collapse { display: none; }
   .sidebar__close { display: grid; }
   .sidebar-backdrop { position: fixed; inset: 0; z-index: 35; display: block; border: 0; background: rgb(8 14 25 / 48%); opacity: 0; pointer-events: none; transition: opacity .2s ease; }
   .sidebar-backdrop.is-visible { opacity: 1; pointer-events: auto; }
   .app-shell__content { margin-left: 0; }
+  .mobile-sidebar-trigger { position: fixed; top: 16px; left: 16px; z-index: 31; display: grid; background: var(--surface); box-shadow: var(--shadow-sm); }
   .topbar__menu { display: grid; }
   .topbar { padding: 0 22px; }
   .page-container { padding: 28px 22px 48px; }
@@ -78,6 +80,9 @@
   .topic-list .progress-bar { grid-column: 1 / -1; grid-row: 2; }
   .inline-form { grid-template-columns: 1fr 1fr; }
   .inline-form label { grid-column: 1 / -1; }
+  .board-create-form__fields, .board-access-picker__list { grid-template-columns: 1fr; }
+  .board-create-form__footer { align-items: stretch; flex-direction: column; }
+  .board-create-form__footer > div { justify-content: flex-end; }
   .board-filters { grid-template-columns: 1fr; }
   .board-filters__summary { grid-column: auto; }
   .page-state--error { grid-template-columns: 1fr; text-align: center; }
@@ -124,8 +129,6 @@
   .topic-list article.topic-row { grid-template-columns: 26px minmax(120px, .75fr) minmax(150px, 1.25fr) auto; }
   .lesson-topic-form { grid-template-columns: 1fr 1fr; }
   .lesson-topic-form .button { grid-column: 1 / -1; }
-  .board-rename-form { grid-template-columns: 1fr 1fr; }
-  .board-rename-form input { grid-column: 1 / -1; }
 }
 
 @media (max-width: 460px) {
