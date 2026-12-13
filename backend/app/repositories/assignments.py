@@ -9,6 +9,7 @@ from app.models.assignments import (
     AssignmentItem,
     AssignmentRecipient,
     AssignmentTopic,
+    CourseCriterion,
     CriterionScore,
     RecipientStatus,
     Review,
@@ -73,6 +74,30 @@ class AssignmentRepository:
 
     async def get_criterion(self, criterion_id: uuid.UUID) -> RubricCriterion | None:
         return await self.db.get(RubricCriterion, criterion_id)
+
+    async def get_course_criterion(
+        self, criterion_id: uuid.UUID
+    ) -> CourseCriterion | None:
+        return await self.db.get(CourseCriterion, criterion_id)
+
+    async def list_course_criteria(
+        self,
+        course_id: uuid.UUID,
+        *,
+        query: str | None,
+        limit: int,
+    ) -> list[CourseCriterion]:
+        statement = select(CourseCriterion).where(CourseCriterion.course_id == course_id)
+        if query:
+            statement = statement.where(CourseCriterion.title.ilike(f"%{query}%"))
+        result = await self.db.scalars(
+            statement.order_by(
+                CourseCriterion.usage_count.desc(),
+                CourseCriterion.updated_at.desc(),
+                CourseCriterion.title,
+            ).limit(limit)
+        )
+        return list(result)
 
     async def list_topics(self, assignment_id: uuid.UUID) -> list[Topic]:
         result = await self.db.scalars(
@@ -197,7 +222,7 @@ class AssignmentRepository:
         result = await self.db.scalars(
             select(ReviewComment)
             .where(ReviewComment.review_id == review_id)
-            .order_by(ReviewComment.created_at)
+            .order_by(ReviewComment.created_at, ReviewComment.id)
         )
         return list(result)
 

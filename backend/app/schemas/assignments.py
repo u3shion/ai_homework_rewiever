@@ -108,6 +108,7 @@ class AssignmentItemAuthorRead(AssignmentItemRead):
 
 class CriterionCreate(BaseModel):
     item_id: uuid.UUID | None = None
+    library_criterion_id: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     guidance: str | None = Field(default=None, max_length=10_000)
@@ -129,6 +130,7 @@ class CriterionRead(BaseModel):
     id: uuid.UUID
     assignment_id: uuid.UUID
     item_id: uuid.UUID | None
+    library_criterion_id: uuid.UUID | None
     title: str
     description: str | None
     position: int
@@ -139,6 +141,28 @@ class CriterionRead(BaseModel):
 
 class CriterionAuthorRead(CriterionRead):
     guidance: str | None
+
+
+class CourseCriterionCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    guidance: str | None = Field(default=None, max_length=10_000)
+    max_score: Decimal = Field(default=Decimal("0"), ge=0, max_digits=8, decimal_places=2)
+
+
+class CourseCriterionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    course_id: uuid.UUID
+    created_by_id: uuid.UUID
+    title: str
+    description: str | None
+    guidance: str | None
+    max_score: Decimal
+    usage_count: int
+    created_at: datetime
+    updated_at: datetime
 
 
 class AssignmentPublishRequest(BaseModel):

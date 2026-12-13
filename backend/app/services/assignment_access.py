@@ -44,7 +44,11 @@ class AssignmentAccess:
         if (
             actor.role is UserRole.STUDENT
             and recipient
-            and assignment.status in {AssignmentStatus.PUBLISHED, AssignmentStatus.CLOSED}
+            and assignment.status in {
+                AssignmentStatus.PUBLISHED,
+                AssignmentStatus.CLOSED,
+                AssignmentStatus.ARCHIVED,
+            }
         ):
             return assignment
         raise PermissionDeniedError("You do not have access to this assignment")

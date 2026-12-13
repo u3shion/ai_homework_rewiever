@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.api.deps import Broker, CurrentUser, DbSession, TeacherOrAdminUser
 from app.schemas.academic import (
@@ -11,11 +11,13 @@ from app.schemas.academic import (
     LessonCreate,
     LessonRead,
 )
+from app.schemas.assignments import CourseCriterionCreate, CourseCriterionRead
 from app.schemas.auth import Message
 from app.schemas.boards import BoardCreate, BoardDetails, BoardRead
 from app.schemas.jobs import BackgroundJobRead
 from app.schemas.learning_plans import LearningPlanRead
 from app.schemas.mastery import StudentMasteryProfileRead
+from app.services.assignments import AssignmentService
 from app.services.boards import BoardService
 from app.services.learning_plans import LearningPlanService
 from app.services.mastery import MasteryService
@@ -39,6 +41,36 @@ async def list_courses(actor: CurrentUser, db: DbSession) -> list[CourseRead]:
 @router.get("/{course_id}", response_model=CourseRead)
 async def get_course(course_id: uuid.UUID, actor: CurrentUser, db: DbSession) -> CourseRead:
     return await TeachingService(db).get_course_for_view(course_id, actor)
+
+
+@router.get("/{course_id}/criteria", response_model=list[CourseCriterionRead])
+async def list_course_criteria(
+    course_id: uuid.UUID,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+    query: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=5, ge=1, le=20),
+) -> list[CourseCriterionRead]:
+    return await AssignmentService(db).list_course_criteria(
+        course_id,
+        actor,
+        query=query,
+        limit=limit,
+    )
+
+
+@router.post(
+    "/{course_id}/criteria",
+    response_model=CourseCriterionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_course_criterion(
+    course_id: uuid.UUID,
+    payload: CourseCriterionCreate,
+    actor: TeacherOrAdminUser,
+    db: DbSession,
+) -> CourseCriterionRead:
+    return await AssignmentService(db).create_course_criterion(course_id, payload, actor)
 
 
 @router.patch("/{course_id}", response_model=CourseRead)

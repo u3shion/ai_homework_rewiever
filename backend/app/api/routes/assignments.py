@@ -150,6 +150,13 @@ async def close_assignment(
     return await AssignmentService(db).close(assignment_id, actor)
 
 
+@router.post("/{assignment_id}/archive", response_model=AssignmentRead)
+async def archive_assignment(
+    assignment_id: uuid.UUID, actor: TeacherOrAdminUser, db: DbSession
+) -> AssignmentRead:
+    return await AssignmentService(db).archive(assignment_id, actor)
+
+
 @router.post(
     "/{assignment_id}/submissions",
     response_model=SubmissionRead,

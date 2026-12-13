@@ -11,6 +11,7 @@ from app.core.exceptions import (
     ResourceNotFoundError,
 )
 from app.models.assignments import (
+    AssignmentStatus,
     CriterionScore,
     RecipientStatus,
     Review,
@@ -228,6 +229,20 @@ class ReviewService:
         recipient.status = RecipientStatus.GRADED
         recipient.completed_at = now
         recipient.last_activity_at = now
+        recipients = await self.repo.list_recipients(assignment.id)
+        if recipients and all(
+            item.status is RecipientStatus.GRADED for item, _ in recipients
+        ):
+            assignment.status = AssignmentStatus.ARCHIVED
+            assignment.closed_at = assignment.closed_at or now
+            add_audit_log(
+                self.db,
+                actor_user_id=actor.id,
+                action="assignment.archived",
+                target_type="assignment",
+                target_id=str(assignment.id),
+                details={"reason": "all_recipients_graded"},
+            )
         add_audit_log(
             self.db,
             actor_user_id=actor.id,

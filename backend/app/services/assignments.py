@@ -16,6 +16,7 @@ from app.models.assignments import (
     AssignmentRecipient,
     AssignmentStatus,
     AssignmentTopic,
+    CourseCriterion,
     RecipientStatus,
     RubricCriterion,
 )
@@ -34,6 +35,7 @@ from app.schemas.assignments import (
     AssignmentRead,
     AssignmentRecipientRead,
     AssignmentUpdate,
+    CourseCriterionCreate,
     CriterionAuthorRead,
     CriterionCreate,
     CriterionRead,
@@ -211,17 +213,68 @@ class AssignmentService:
             item = await self.repo.get_item(payload.item_id)
             if not item or item.assignment_id != assignment.id:
                 raise DomainValidationError("Criterion item must belong to this assignment")
+        library_criterion = None
+        if payload.library_criterion_id:
+            library_criterion = await self.repo.get_course_criterion(
+                payload.library_criterion_id
+            )
+            if not library_criterion or library_criterion.course_id != assignment.course_id:
+                raise DomainValidationError(
+                    "Library criterion must belong to the assignment course"
+                )
         criterion = RubricCriterion(
             assignment_id=assignment.id,
             item_id=payload.item_id,
+            library_criterion_id=library_criterion.id if library_criterion else None,
+            title=(library_criterion.title if library_criterion else payload.title.strip()),
+            description=(
+                library_criterion.description if library_criterion else payload.description
+            ),
+            guidance=(library_criterion.guidance if library_criterion else payload.guidance),
+            position=payload.position,
+            max_score=(library_criterion.max_score if library_criterion else payload.max_score),
+        )
+        self.db.add(criterion)
+        if library_criterion:
+            library_criterion.usage_count += 1
+        await self.db.flush()
+        await self.db.commit()
+        return criterion
+
+    async def list_course_criteria(
+        self,
+        course_id: uuid.UUID,
+        actor: User,
+        *,
+        query: str | None,
+        limit: int,
+    ) -> list[CourseCriterion]:
+        await self._require_managed_course(course_id, actor)
+        normalized_query = query.strip() if query else None
+        return await self.repo.list_course_criteria(
+            course_id,
+            query=normalized_query,
+            limit=limit,
+        )
+
+    async def create_course_criterion(
+        self,
+        course_id: uuid.UUID,
+        payload: CourseCriterionCreate,
+        actor: User,
+    ) -> CourseCriterion:
+        course = await self._require_managed_course(course_id, actor)
+        criterion = CourseCriterion(
+            course_id=course.id,
+            created_by_id=actor.id,
             title=payload.title.strip(),
             description=payload.description,
             guidance=payload.guidance,
-            position=payload.position,
             max_score=payload.max_score,
         )
         self.db.add(criterion)
         await self.db.flush()
+        await self.db.refresh(criterion)
         await self.db.commit()
         return criterion
 
@@ -339,11 +392,39 @@ class AssignmentService:
         await self.db.commit()
         return assignment
 
+    async def archive(self, assignment_id: uuid.UUID, actor: User) -> Assignment:
+        assignment = await self.access.require_manage_assignment(assignment_id, actor)
+        if assignment.status is AssignmentStatus.ARCHIVED:
+            return assignment
+        now = datetime.now(UTC)
+        assignment.status = AssignmentStatus.ARCHIVED
+        assignment.closed_at = assignment.closed_at or now
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="assignment.archived",
+            target_type="assignment",
+            target_id=str(assignment.id),
+            details={"reason": "manual"},
+        )
+        await self.db.flush()
+        await self.db.refresh(assignment)
+        await self.db.commit()
+        return assignment
+
     async def _require_draft(self, assignment_id: uuid.UUID, actor: User) -> Assignment:
         assignment = await self.access.require_manage_assignment(assignment_id, actor)
         if assignment.status is not AssignmentStatus.DRAFT:
             raise ConflictError("Only a draft assignment can be changed")
         return assignment
+
+    async def _require_managed_course(self, course_id: uuid.UUID, actor: User):
+        course = await self.academic_repo.get_course(course_id)
+        if not course:
+            raise ResourceNotFoundError("Course not found")
+        if actor.role is not UserRole.ADMIN and course.teacher_id != actor.id:
+            raise PermissionDeniedError("Only the course teacher can manage criteria")
+        return course
 
     @staticmethod
     def _validate_item_configuration(item_type: str, config: dict[str, object]) -> None:

@@ -164,6 +164,31 @@ class AssignmentItem(Base):
     )
 
 
+class CourseCriterion(Base):
+    __tablename__ = "course_criteria"
+    __table_args__ = (
+        CheckConstraint("max_score >= 0", name="non_negative_max_score"),
+        CheckConstraint("usage_count >= 0", name="non_negative_usage_count"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), index=True
+    )
+    created_by_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    title: Mapped[str] = mapped_column(String(200), index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    guidance: Mapped[str | None] = mapped_column(Text)
+    max_score: Mapped[Decimal] = mapped_column(Numeric(8, 2), default=0, server_default="0")
+    usage_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class RubricCriterion(Base):
     __tablename__ = "rubric_criteria"
     __table_args__ = (
@@ -177,6 +202,9 @@ class RubricCriterion(Base):
     )
     item_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("assignment_items.id", ondelete="CASCADE"), index=True
+    )
+    library_criterion_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("course_criteria.id", ondelete="SET NULL"), index=True
     )
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)

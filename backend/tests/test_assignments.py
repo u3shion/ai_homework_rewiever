@@ -135,6 +135,93 @@ async def submit_text_answer(
     return submitted.json()
 
 
+async def test_teacher_can_archive_assignment_manually(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _, _, topic, course = await prepare_course(client, db)
+    assignment, _, _ = await create_published_assignment(
+        client, course_id=str(course["id"]), topic_id=str(topic["id"])
+    )
+
+    archived = await client.post(f"/api/v1/assignments/{assignment['id']}/archive")
+
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["status"] == "archived"
+    assert archived.json()["closed_at"] is not None
+
+
+async def test_course_criterion_library_search_and_usage(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _, _, topic, course = await prepare_course(client, db)
+    created = await client.post(
+        f"/api/v1/courses/{course['id']}/criteria",
+        json={
+            "title": "Correct reasoning",
+            "description": "The solution is logically complete.",
+            "guidance": "Check every transition.",
+            "max_score": "5.00",
+        },
+    )
+    assert created.status_code == 201, created.text
+    library_criterion = created.json()
+    for index in range(5):
+        response = await client.post(
+            f"/api/v1/courses/{course['id']}/criteria",
+            json={"title": f"Criterion {index}", "max_score": "1.00"},
+        )
+        assert response.status_code == 201, response.text
+
+    popular = await client.get(f"/api/v1/courses/{course['id']}/criteria")
+    assert popular.status_code == 200, popular.text
+    assert len(popular.json()) == 5
+
+    assignment_response = await client.post(
+        "/api/v1/assignments",
+        json={
+            "course_id": course["id"],
+            "title": "Library criterion assignment",
+            "max_score": "5.00",
+            "topic_ids": [topic["id"]],
+        },
+    )
+    assert assignment_response.status_code == 201, assignment_response.text
+    assignment = assignment_response.json()
+    item_response = await client.post(
+        f"/api/v1/assignments/{assignment['id']}/items",
+        json={
+            "item_type": "text",
+            "title": "Explain the solution",
+            "prompt": "Give a complete explanation.",
+            "max_score": "5.00",
+        },
+    )
+    assert item_response.status_code == 201, item_response.text
+    item = item_response.json()
+    criterion_response = await client.post(
+        f"/api/v1/assignments/{assignment['id']}/criteria",
+        json={
+            "item_id": item["id"],
+            "library_criterion_id": library_criterion["id"],
+            "title": "Ignored snapshot title",
+            "max_score": "1.00",
+        },
+    )
+    assert criterion_response.status_code == 201, criterion_response.text
+    criterion = criterion_response.json()
+    assert criterion["library_criterion_id"] == library_criterion["id"]
+    assert criterion["title"] == "Correct reasoning"
+    assert criterion["max_score"] == "5.00"
+
+    search = await client.get(
+        f"/api/v1/courses/{course['id']}/criteria",
+        params={"query": "reason", "limit": 5},
+    )
+    assert search.status_code == 200, search.text
+    assert [item["title"] for item in search.json()] == ["Correct reasoning"]
+    assert search.json()[0]["usage_count"] == 1
+
+
 async def test_complete_manual_review_flow(client: AsyncClient, db: AsyncSession) -> None:
     teacher, student, topic, course = await prepare_course(client, db)
     assignment, item, criterion = await create_published_assignment(
@@ -191,6 +278,9 @@ async def test_complete_manual_review_flow(client: AsyncClient, db: AsyncSession
     published = await client.post(f"/api/v1/reviews/{review['id']}/publish")
     assert published.status_code == 200, published.text
     assert published.json()["total_score"] == "9.00"
+    archived_assignment = await client.get(f"/api/v1/assignments/{assignment['id']}")
+    assert archived_assignment.status_code == 200, archived_assignment.text
+    assert archived_assignment.json()["status"] == "archived"
 
     await logout(client)
     await login(client, student.email)
