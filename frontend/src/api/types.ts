@@ -344,6 +344,10 @@ export interface Assignment {
   updated_at: string;
 }
 
+export interface AssignmentListItem extends Assignment {
+  course_title: string;
+}
+
 export type AssignmentItemType = "text" | "file" | "test" | "code";
 
 export interface AssignmentItem {
@@ -544,12 +548,14 @@ export interface BackgroundJob {
 
 export interface Board {
   id: string;
-  course_id: string;
+  course_id: string | null;
+  course_title: string | null;
   student_id: string;
   student_ids: string[];
   created_by_id: string;
   updated_by_id: string;
   title: string;
+  scope: "shared" | "personal";
   status: "active" | "archived";
   state_version: number;
   created_at: string;

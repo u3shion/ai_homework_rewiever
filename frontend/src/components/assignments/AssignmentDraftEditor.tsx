@@ -59,7 +59,7 @@ export function AssignmentDraftEditor({
   onChanged: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
-  const [meta, setMeta] = useState({ title: "", description: "", instructions: "", due_at: "", max_attempts: 1 });
+  const [meta, setMeta] = useState({ title: "", description: "", instructions: "", due_at: "" });
   const [items, setItems] = useState<ItemDraft[]>([]);
   const [criteria, setCriteria] = useState<CriterionDraft[]>([]);
   const [saving, setSaving] = useState(false);
@@ -79,7 +79,6 @@ export function AssignmentDraftEditor({
       description: assignment.description ?? "",
       instructions: assignment.instructions ?? "",
       due_at: toLocalDateTime(assignment.due_at),
-      max_attempts: assignment.max_attempts,
     });
     setItems([...assignment.items].sort((a, b) => a.position - b.position).map(mapItem));
     setCriteria([...assignment.criteria].sort((a, b) => a.position - b.position).map(mapCriterion));
@@ -104,7 +103,7 @@ export function AssignmentDraftEditor({
           description: meta.description || null,
           instructions: meta.instructions || null,
           due_at: meta.due_at ? new Date(meta.due_at).toISOString() : null,
-          max_attempts: meta.max_attempts,
+          max_attempts: 1,
         }),
       });
       await Promise.all(items.map((item) => {
@@ -170,7 +169,6 @@ export function AssignmentDraftEditor({
           <div className="assignment-draft-form__meta">
             <label><span>Название</span><input value={meta.title} onChange={(event) => setMeta({ ...meta, title: event.target.value })} required minLength={2} /></label>
             <label><span>Срок сдачи</span><input type="datetime-local" value={meta.due_at} onChange={(event) => setMeta({ ...meta, due_at: event.target.value })} /></label>
-            <label><span>Попытки</span><input type="number" min={1} max={20} value={meta.max_attempts} onChange={(event) => setMeta({ ...meta, max_attempts: Number(event.target.value) })} /></label>
             <label className="assignment-draft-form__wide"><span>Описание</span><textarea value={meta.description} onChange={(event) => setMeta({ ...meta, description: event.target.value })} /></label>
             <label className="assignment-draft-form__wide"><span>Общая инструкция</span><textarea value={meta.instructions} onChange={(event) => setMeta({ ...meta, instructions: event.target.value })} /></label>
           </div>

@@ -31,4 +31,4 @@ select { appearance: none; background-image: linear-gradient(45deg, transparent 
 .field input, .inline-form input, .board-filters select, .compact-select select, textarea { width: 100%; min-height: 44px; border: 1px solid var(--line-strong); border-radius: 11px; outline: 0; padding: 10px 12px; background-color: var(--surface); color: var(--text); }
 .field input:focus, .inline-form input:focus, .board-filters select:focus, .compact-select select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 textarea { resize: vertical; }
-.back-link { display: inline-flex; margin-bottom: 12px; color: var(--primary); font-size: .84rem; font-weight: 680; }
+.back-link { display: inline-flex; width: fit-content; margin-bottom: 12px; border: 0; padding: 0; background: transparent; color: var(--primary); font-size: .84rem; font-weight: 680; }

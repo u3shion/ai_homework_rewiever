@@ -230,23 +230,23 @@ export function TeacherReviewPanel({
     <Toast notice={toast} onClose={() => setToast(null)} />
     <div className="teacher-review-layout">
     <Card className="submission-queue">
-      <CardHeader title="Работы учеников" subtitle={`${submissions.length} попыток`} />
+      <CardHeader title="Работы учеников" subtitle={`${submissions.length} работ`} />
       <CardBody className="card__body--flush">
         {submissions.length ? <div className="submission-list">{submissions.map((submission) => {
           const recipient = recipients.get(submission.student_id);
           return <button className={selectedId === submission.id ? "is-active" : ""} key={submission.id} onClick={() => onSelect(submission.id)}>
             <span className="avatar avatar--small avatar--orange">{recipient?.student.full_name.split(" ").map((part) => part[0]).slice(0, 2).join("") ?? "?"}</span>
-            <span><strong>{recipient?.student.full_name ?? "Ученик"}</strong><small>Попытка {submission.attempt_number} · {formatDateTime(submission.submitted_at ?? submission.created_at)}</small></span>
+            <span><strong>{recipient?.student.full_name ?? "Ученик"}</strong><small>{formatDateTime(submission.submitted_at ?? submission.created_at)}</small></span>
             <StatusBadge status={recipient?.status ?? submission.status} />
           </button>;
-        })}</div> : <div className="empty-inline"><strong>Отправленных работ нет</strong><span>Здесь появятся попытки учеников.</span></div>}
+        })}</div> : <div className="empty-inline"><strong>Отправленных работ нет</strong><span>Здесь появятся работы учеников.</span></div>}
       </CardBody>
     </Card>
 
     <div className="review-workspace">
-      {!selectedId ? <EmptyState title="Выберите работу" text="Откройте попытку ученика из списка слева." /> : submissionQuery.loading ? <PageLoader /> : submissionQuery.error || !submissionQuery.data ? <ErrorState message={submissionQuery.error ?? "Работа не найдена"} onRetry={() => void submissionQuery.refetch()} /> : <>
+      {!selectedId ? <EmptyState title="Выберите работу" text="Откройте работу ученика из списка слева." /> : submissionQuery.loading ? <PageLoader /> : submissionQuery.error || !submissionQuery.data ? <ErrorState message={submissionQuery.error ?? "Работа не найдена"} onRetry={() => void submissionQuery.refetch()} /> : <>
         <section className="anchored-section">
-          <div className="section-heading"><div><span className="eyebrow">Ответы ученика</span><h2>Попытка {submissionQuery.data.attempt_number}</h2></div><StatusBadge status={submissionQuery.data.status} /></div>
+          <div className="section-heading"><div><span className="eyebrow">Ответы ученика</span><h2>Работа ученика</h2></div><StatusBadge status={submissionQuery.data.status} /></div>
           <div className="review-answer-list">{assignment.items.sort((a, b) => a.position - b.position).map((item) => <Card key={item.id}><CardHeader title={item.title} subtitle={`${item.max_score} баллов`} /><CardBody><p className="assignment-prompt">{item.prompt}</p><AnswerPreview item={item} answer={submissionQuery.data?.answers.find((answer) => answer.item_id === item.id)} />{submissionQuery.data?.attachments.filter((attachment) => attachment.answer_id === submissionQuery.data?.answers.find((answer) => answer.item_id === item.id)?.id).map((attachment) => <a className="attachment-chip" key={attachment.id} href={`/api/v1/submissions/${submissionQuery.data!.id}/attachments/${attachment.id}/download`}><Icon name="assignment" size={16} />{attachment.original_filename}</a>)}</CardBody></Card>)}</div>
         </section>
 

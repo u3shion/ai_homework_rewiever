@@ -136,6 +136,7 @@ export function BoardCanvas({
   const socket = useRef<WebSocket | null>(null);
   const excalidrawApi = useRef<ExcalidrawImperativeAPI | null>(null);
   const reconnectTimer = useRef<number | null>(null);
+  const heartbeatTimer = useRef<number | null>(null);
   const sendTimer = useRef<number | null>(null);
   const latestState = useRef<Record<string, unknown>>(state);
   const applyingRemote = useRef(false);
@@ -146,6 +147,18 @@ export function BoardCanvas({
   const root = useRef<HTMLDivElement | null>(null);
   const handledHistoryAction = useRef<number | null>(null);
   const initialData = useMemo(() => sceneData(state), [boardId]);
+  const realtimeCallbacks = useRef({
+    onConnectionChange,
+    onParticipantsChange,
+    onCommit,
+    onError,
+  });
+  realtimeCallbacks.current = {
+    onConnectionChange,
+    onParticipantsChange,
+    onCommit,
+    onError,
+  };
 
   const syncHistoryState = useCallback(() => {
     const undo = root.current?.querySelector<HTMLButtonElement>('[data-testid="button-undo"]');
@@ -208,44 +221,57 @@ export function BoardCanvas({
 
     const connect = () => {
       if (intentionallyClosed || !mounted.current) return;
-      onConnectionChange("connecting");
+      realtimeCallbacks.current.onConnectionChange("connecting");
       const ws = new WebSocket(
         `${apiWebSocketUrl(`/boards/${boardId}/live`)}?client_id=${encodeURIComponent(clientId.current)}`,
       );
       socket.current = ws;
-      ws.onopen = () => onConnectionChange("connected");
+      ws.onopen = () => {
+        realtimeCallbacks.current.onConnectionChange("connected");
+        heartbeatTimer.current = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 10_000);
+      };
       ws.onmessage = (event) => {
         let message: RealtimeMessage;
         try {
           message = JSON.parse(event.data) as RealtimeMessage;
         } catch {
-          onError("Сервер доски прислал некорректное сообщение");
+          realtimeCallbacks.current.onError("Сервер доски прислал некорректное сообщение");
           return;
         }
         if (message.type === "presence") {
-          onParticipantsChange(message.participants ?? []);
+          realtimeCallbacks.current.onParticipantsChange(message.participants ?? []);
           return;
         }
         if (message.type === "ready" && message.board) {
+          realtimeCallbacks.current.onParticipantsChange(message.participants ?? []);
           applyRemoteState(message.board.state);
-          onCommit(message.board.state_version, message.board.state);
+          realtimeCallbacks.current.onCommit(message.board.state_version, message.board.state);
           return;
         }
         if (message.type === "scene_committed" && message.state && message.state_version) {
           if (message.connection_id !== clientId.current) applyRemoteState(message.state);
           latestState.current = message.state;
-          onCommit(message.state_version, message.state);
+          realtimeCallbacks.current.onCommit(message.state_version, message.state);
           return;
         }
         if (message.type === "error") {
-          onError(message.message ?? "Не удалось синхронизировать доску");
+          realtimeCallbacks.current.onError(message.message ?? "Не удалось синхронизировать доску");
         }
       };
       ws.onclose = (event) => {
-        if (socket.current === ws) socket.current = null;
-        onConnectionChange("disconnected");
+        if (socket.current !== ws) return;
+        socket.current = null;
+        if (heartbeatTimer.current !== null) {
+          window.clearInterval(heartbeatTimer.current);
+          heartbeatTimer.current = null;
+        }
+        realtimeCallbacks.current.onConnectionChange("disconnected");
         if (event.code === 4401 || event.code === 4403 || event.code === 4404) {
-          onError(event.code === 4401 ? "Сессия истекла. Войдите снова." : "Нет доступа к этой доске.");
+          realtimeCallbacks.current.onError(event.code === 4401 ? "Сессия истекла. Войдите снова." : "Нет доступа к этой доске.");
           return;
         }
         if (!intentionallyClosed && mounted.current) {
@@ -260,11 +286,12 @@ export function BoardCanvas({
       intentionallyClosed = true;
       mounted.current = false;
       if (reconnectTimer.current !== null) window.clearTimeout(reconnectTimer.current);
+      if (heartbeatTimer.current !== null) window.clearInterval(heartbeatTimer.current);
       if (sendTimer.current !== null) window.clearTimeout(sendTimer.current);
       socket.current?.close(1000, "Board closed");
       socket.current = null;
     };
-  }, [applyRemoteState, boardId, onCommit, onConnectionChange, onError, onParticipantsChange]);
+  }, [applyRemoteState, boardId]);
 
   const handleChange = useCallback((
     elements: readonly unknown[],

@@ -5,6 +5,7 @@ import { ApiError, apiRequest } from "../api/client";
 import type { Board, Course, CourseStudent, Lesson, MasteryProfile, User } from "../api/types";
 import { MasteryRadar } from "../components/progress/MasteryRadar";
 import { LearningPlanPanel } from "../components/students/LearningPlanPanel";
+import { BackButton } from "../components/routing/BackButton";
 import { EmptyState, ErrorState, PageLoader } from "../components/ui/AsyncState";
 import { StatusBadge } from "../components/ui/Badge";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
@@ -60,7 +61,7 @@ export function StudentDetailsPage() {
 
   return (
     <div className="page-enter student-details-page">
-      <Link className="back-link" to="/students">← Все ученики</Link>
+      <BackButton fallback="/students" />
       <PageHeader
         eyebrow="Профиль ученика"
         title={student.full_name}

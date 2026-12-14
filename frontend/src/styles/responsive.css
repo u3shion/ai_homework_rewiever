@@ -28,7 +28,7 @@
   .board-filters__summary { grid-column: 1 / -1; border-top: 1px solid var(--line); border-left: 0; padding: 14px 0 0; }
   .login-page { grid-template-columns: 1fr; }
   .login-art { min-height: 440px; padding: 32px; }
-  .login-art__content h1 { font-size: clamp(2.2rem, 7vw, 3.8rem); }
+  .login-art__content h1 { font-size: clamp(2.15rem, 6vw, 3.35rem); }
   .login-panel { min-height: 560px; }
   .lesson-room { grid-template-columns: 1fr; }
   .lesson-room__aside { border-top: 1px solid rgb(255 255 255 / 8%); border-left: 0; }
@@ -42,6 +42,7 @@
   .submission-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .submission-list > button { border-right: 1px solid var(--line); }
   .course-split-grid { grid-template-columns: 1fr; }
+  .course-primary-widgets { grid-template-columns: 1fr; }
   .student-recommendations .recommendation-list { grid-template-columns: 1fr; }
   .assignment-draft-form__meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .assignment-draft-form fieldset { grid-template-columns: 1fr 1fr; }
@@ -87,7 +88,7 @@
   .board-filters__summary { grid-column: auto; }
   .page-state--error { grid-template-columns: 1fr; text-align: center; }
   .login-art { min-height: 520px; padding: 26px 22px; }
-  .login-art__content h1 { font-size: 2.5rem; }
+  .login-art__content h1 { font-size: 2.25rem; }
   .login-panel { padding: 38px 22px; }
   .lesson-detail-grid, .board-inspector { grid-template-columns: 1fr; }
   .participant-grid { grid-template-columns: 1fr; }

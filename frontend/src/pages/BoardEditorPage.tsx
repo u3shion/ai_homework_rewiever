@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 
 import { apiRequest } from "../api/client";
 import type { BoardDetails } from "../api/types";
@@ -11,6 +11,7 @@ import {
   type BoardParticipant,
 } from "../components/boards/BoardCanvas";
 import { ErrorState, PageLoader } from "../components/ui/AsyncState";
+import { BackButton } from "../components/routing/BackButton";
 import { Badge } from "../components/ui/Badge";
 import { Icon } from "../components/ui/Icon";
 import { Toast, type ToastNotice } from "../components/ui/Toast";
@@ -77,7 +78,7 @@ export function BoardEditorPage() {
     <div className="page-enter board-editor-page">
       <div className="board-editor__header">
         <div>
-          <Link className="back-link" to="/boards">← Все доски</Link>
+          <BackButton fallback="/boards" />
           <div className="board-editor__title-row">
             <h1>{board.title}</h1>
             <Badge tone={connection === "connected" ? "success" : connection === "connecting" ? "warning" : "danger"}>{connectionLabel[connection]}</Badge>

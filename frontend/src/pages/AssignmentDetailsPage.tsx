@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 
 import { apiRequest } from "../api/client";
 import type { AssignmentAuthoringDetails, AssignmentDetails, Course, Submission } from "../api/types";
@@ -8,6 +8,7 @@ import { StudentSubmissionPanel } from "../components/assignments/StudentSubmiss
 import { TeacherReviewPanel } from "../components/assignments/TeacherReviewPanel";
 import { AssignmentItemsPreview } from "../components/assignments/AssignmentItemsPreview";
 import { AssignmentDraftEditor } from "../components/assignments/AssignmentDraftEditor";
+import { BackButton } from "../components/routing/BackButton";
 import { ErrorState, PageLoader } from "../components/ui/AsyncState";
 import { Badge, StatusBadge } from "../components/ui/Badge";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
@@ -46,7 +47,7 @@ export function AssignmentDetailsPage() {
   const hasInstructions = Boolean(assignment.instructions?.trim());
 
   return <div className="page-enter assignment-details-page">
-    <Link className="back-link" to="/assignments">← Все задания</Link>
+    <BackButton fallback="/assignments" />
     <PageHeader
       eyebrow={courseTitle ?? "Домашняя работа"}
       title={assignment.title}
@@ -58,7 +59,7 @@ export function AssignmentDetailsPage() {
       <Card>
         <CardHeader title="Условия задания" subtitle={`${assignment.items.length} заданий · максимум ${assignment.max_score} баллов`} />
         <CardBody>
-          <div className={`assignment-instructions${hasInstructions ? "" : " assignment-instructions--empty"}`}>{hasInstructions ? <p>{assignment.instructions}</p> : null}<div><span>Срок сдачи<strong>{formatDateTime(assignment.due_at)}</strong></span><span>Попытки<strong>{assignment.max_attempts}</strong></span><span>Темы<strong>{assignment.topics.map((topic) => topic.title).join(", ") || "Не указаны"}</strong></span></div></div>
+          <div className={`assignment-instructions${hasInstructions ? "" : " assignment-instructions--empty"}`}>{hasInstructions ? <p>{assignment.instructions}</p> : null}<div><span>Срок сдачи<strong>{formatDateTime(assignment.due_at)}</strong></span><span>Темы<strong>{assignment.topics.map((topic) => topic.title).join(", ") || "Не указаны"}</strong></span></div></div>
         </CardBody>
       </Card>
       <Card>

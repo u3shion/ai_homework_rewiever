@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { apiRequest } from "../api/client";
 import type { Assignment, AssignmentItemAuthor, Course, CourseCriterion, Topic } from "../api/types";
 import { AssignmentItemCriteriaEditor, type BuilderCriterionDraft } from "../components/assignments/AssignmentItemCriteriaEditor";
+import { BackButton } from "../components/routing/BackButton";
 import { EmptyState, ErrorState, PageLoader } from "../components/ui/AsyncState";
 import { Badge } from "../components/ui/Badge";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
@@ -42,7 +43,6 @@ export function CreateAssignmentPage() {
   const [description, setDescription] = useState("");
   const [instructions, setInstructions] = useState("");
   const [dueAt, setDueAt] = useState(defaultDueDate);
-  const [maxAttempts, setMaxAttempts] = useState(2);
   const [topicIds, setTopicIds] = useState<string[]>([]);
   const [items, setItems] = useState<BuilderItem[]>([newItem()]);
   const [criteria, setCriteria] = useState<BuilderCriterionDraft[]>([]);
@@ -88,7 +88,7 @@ export function CreateAssignmentPage() {
     try {
       const assignment = await apiRequest<Assignment>("/assignments", {
         method: "POST",
-        body: JSON.stringify({ course_id: courseId, title: title.trim(), description: description.trim() || null, instructions: instructions.trim() || null, due_at: dueAt ? new Date(dueAt).toISOString() : null, max_score: totalScore, max_attempts: maxAttempts, topic_ids: topicIds }),
+        body: JSON.stringify({ course_id: courseId, title: title.trim(), description: description.trim() || null, instructions: instructions.trim() || null, due_at: dueAt ? new Date(dueAt).toISOString() : null, max_score: totalScore, max_attempts: 1, topic_ids: topicIds }),
       });
       const createdItems = await Promise.all(items.map(async (item, position) => {
         const options = item.options.split("\n").map((value) => value.trim()).filter(Boolean);
@@ -134,14 +134,13 @@ export function CreateAssignmentPage() {
   if (!coursesQuery.data?.length) return <EmptyState title="Сначала создайте курс" text="Домашняя работа должна принадлежать учебному курсу." action={<Link className="button button--primary" to="/courses">Перейти к курсам</Link>} />;
 
   return <div className="page-enter assignment-builder-page">
-    <Link className="back-link" to="/assignments">← Все задания</Link>
+    <BackButton fallback="/assignments" />
     <PageHeader title="Новое домашнее задание" actions={<Badge tone="neutral">Черновик</Badge>} />
     <Toast notice={toast} onClose={() => setToast(null)} />
     <form className="assignment-builder" onSubmit={submit}>
       <Card id="assignment-main"><CardHeader title="Основные данные" subtitle="Курс, сроки и инструкция" /><CardBody className="assignment-builder__meta">
         <label><span>Курс</span><select value={courseId} onChange={(event) => setCourseId(event.target.value)}>{coursesQuery.data.map((course) => <option value={course.id} key={course.id}>{course.title}</option>)}</select></label>
         <label className="assignment-builder__title"><span>Название</span><input value={title} onChange={(event) => setTitle(event.target.value)} required minLength={2} placeholder="Контрольная по квадратным уравнениям" /></label>
-        <label><span>Попытки</span><input type="number" min={1} max={20} value={maxAttempts} onChange={(event) => setMaxAttempts(Number(event.target.value))} /></label>
         <label className="assignment-builder__due"><span>Срок сдачи</span><input type="datetime-local" value={dueAt} onChange={(event) => setDueAt(event.target.value)} /></label>
         <label className="assignment-builder__wide"><span>Описание</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} /></label>
         <label className="assignment-builder__wide"><span>Инструкция</span><textarea value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Общие правила выполнения работы" /></label>

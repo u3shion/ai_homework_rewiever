@@ -1,6 +1,10 @@
+import { Link } from "react-router-dom";
+
 import type { StudentDashboardCourse, TeacherDashboardCourse } from "../../api/types";
 import { formatDateTime } from "../../lib/format";
+import { getSubjectVisual } from "../../lib/subjectVisual";
 import { Badge, StatusBadge } from "../ui/Badge";
+import { Icon } from "../ui/Icon";
 
 type CourseCardProps =
   | { kind: "student"; course: StudentDashboardCourse }
@@ -8,15 +12,12 @@ type CourseCardProps =
 
 export function CourseCard(props: CourseCardProps) {
   const { course } = props;
-  const initials = course.subject_name.slice(0, 2).toUpperCase();
+  const subject = getSubjectVisual(`${course.subject_name} ${course.title}`);
   return (
     <Link className="course-card" to={`/courses/${course.id}`}>
       <header className="course-card__header">
-        <span
-          className="subject-mark"
-          style={{ "--subject-color": course.subject_color ?? "#5367e8" } as React.CSSProperties}
-        >
-          {initials}
+        <span className={`subject-mark subject-mark--${subject.tone}`} aria-label={`Предмет: ${subject.label}`}>
+          <Icon name={subject.icon} size={24} />
         </span>
         <StatusBadge status={course.status} />
       </header>
@@ -45,5 +46,3 @@ export function CourseCard(props: CourseCardProps) {
     </Link>
   );
 }
-import { Link } from "react-router-dom";
-

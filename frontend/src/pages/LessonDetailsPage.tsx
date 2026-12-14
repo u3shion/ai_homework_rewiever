@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 
 import { apiRequest } from "../api/client";
 import type { Course, LessonDetails, LessonRecording } from "../api/types";
@@ -7,6 +7,7 @@ import { useAuth } from "../auth/AuthContext";
 import { LessonManagementPanel } from "../components/lessons/LessonManagementPanel";
 import { LessonRecordingWorkspace } from "../components/lessons/LessonRecordingWorkspace";
 import { LessonVideoRoom } from "../components/lessons/LessonVideoRoom";
+import { BackButton } from "../components/routing/BackButton";
 import { EmptyState, ErrorState, PageLoader } from "../components/ui/AsyncState";
 import { Badge, StatusBadge } from "../components/ui/Badge";
 import { Card, CardBody, CardHeader } from "../components/ui/Card";
@@ -84,7 +85,7 @@ export function LessonDetailsPage() {
 
   return (
     <div className="page-enter lesson-details-page">
-      <Link className="back-link" to="/lessons">← Все занятия</Link>
+      <BackButton fallback="/lessons" />
       <PageHeader
         eyebrow={selectedCourse?.title ?? "Занятие"}
         title={lesson.title}

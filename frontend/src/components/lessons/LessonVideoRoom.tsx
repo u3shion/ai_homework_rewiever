@@ -25,7 +25,6 @@ interface ParticipantMediaProps {
   displayName: string;
   roleLabel: string;
   local: boolean;
-  revision: number;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 }
@@ -35,42 +34,43 @@ function ParticipantMedia({
   displayName,
   roleLabel,
   local,
-  revision,
   collapsed = false,
   onToggleCollapsed,
 }: ParticipantMediaProps) {
   const videoRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLDivElement>(null);
+  const cameraPublication = participant.getTrackPublication(Track.Source.Camera);
+  const cameraTrack = cameraPublication?.track;
+  const microphoneTrack = participant.getTrackPublication(Track.Source.Microphone)?.track;
 
   useEffect(() => {
-    const attachedTracks: Track[] = [];
-    const camera = participant.getTrackPublication(Track.Source.Camera)?.track;
-    if (camera && videoRef.current) {
-      videoRef.current.replaceChildren(camera.attach());
-      attachedTracks.push(camera);
+    const attachedElements: Array<{ track: Track; element: HTMLMediaElement }> = [];
+    if (cameraTrack && videoRef.current) {
+      const element = cameraTrack.attach();
+      videoRef.current.replaceChildren(element);
+      attachedElements.push({ track: cameraTrack, element });
     } else {
       videoRef.current?.replaceChildren();
     }
 
     if (!local) {
-      const microphone = participant.getTrackPublication(Track.Source.Microphone)?.track;
-      if (microphone && audioRef.current) {
-        audioRef.current.replaceChildren(microphone.attach());
-        attachedTracks.push(microphone);
+      if (microphoneTrack && audioRef.current) {
+        const element = microphoneTrack.attach();
+        audioRef.current.replaceChildren(element);
+        attachedElements.push({ track: microphoneTrack, element });
       } else {
         audioRef.current?.replaceChildren();
       }
     }
 
     return () => {
-      attachedTracks.forEach((track) => track.detach());
+      attachedElements.forEach(({ track, element }) => track.detach(element));
       videoRef.current?.replaceChildren();
       audioRef.current?.replaceChildren();
     };
-  }, [local, participant, revision]);
+  }, [cameraTrack, local, microphoneTrack]);
 
-  const hasCamera = Boolean(participant.getTrackPublication(Track.Source.Camera)?.track)
-    && !participant.getTrackPublication(Track.Source.Camera)?.isMuted;
+  const hasCamera = Boolean(cameraTrack) && !cameraPublication?.isMuted;
 
   return (
     <article className={`participant-tile participant-tile--live${collapsed ? " is-collapsed" : ""}`}>
@@ -104,6 +104,7 @@ interface OverlayDragState {
 export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVideoRoomProps) {
   const [room, setRoom] = useState<Room | null>(null);
   const [revision, setRevision] = useState(0);
+  const [activeSpeakerIds, setActiveSpeakerIds] = useState<string[]>([]);
   const [connecting, setConnecting] = useState(false);
   const [microphoneOn, setMicrophoneOn] = useState(true);
   const [cameraOn, setCameraOn] = useState(true);
@@ -151,18 +152,19 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
     () => new Map(lesson.participants.map((item) => [item.user.id, item])),
     [lesson.participants],
   );
-  const teacherParticipant = useMemo(
+  const teacherParticipant = useMemo<Participant | undefined>(
     () => participants.find((participant) => participantDetails.get(participant.identity)?.role === "teacher"),
     [participantDetails, participants],
   );
-  const activeStudentParticipant = useMemo(() => {
-    const speakingStudent = room?.activeSpeakers.find(
-      (participant) => participantDetails.get(participant.identity)?.role === "student",
+  const activeStudentParticipant = useMemo<Participant | undefined>(() => {
+    const speakingStudentId = activeSpeakerIds.find(
+      (participantId) => participantDetails.get(participantId)?.role === "student",
     );
+    const speakingStudent = participants.find((participant) => participant.identity === speakingStudentId);
     return speakingStudent ?? participants.find(
       (participant) => participantDetails.get(participant.identity)?.role === "student",
     );
-  }, [participantDetails, participants, revision, room]);
+  }, [activeSpeakerIds, participantDetails, participants]);
   const overlayParticipants = useMemo(
     () => [teacherParticipant, activeStudentParticipant].filter(
       (participant, index, list): participant is Participant => {
@@ -204,6 +206,10 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
       );
       const nextRoom = new Room({ adaptiveStream: true, dynacast: true });
       const refresh = () => setRevision((value) => value + 1);
+      const updateActiveSpeakers = (speakers: Participant[]) => {
+        const nextIds = speakers.map((participant) => participant.identity);
+        setActiveSpeakerIds((current) => current.length === nextIds.length && current.every((id, index) => id === nextIds[index]) ? current : nextIds);
+      };
       nextRoom
         .on(RoomEvent.ParticipantConnected, refresh)
         .on(RoomEvent.ParticipantDisconnected, refresh)
@@ -213,8 +219,11 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
         .on(RoomEvent.LocalTrackUnpublished, refresh)
         .on(RoomEvent.TrackMuted, refresh)
         .on(RoomEvent.TrackUnmuted, refresh)
-        .on(RoomEvent.ActiveSpeakersChanged, refresh)
-        .on(RoomEvent.Disconnected, () => setRoom(null));
+        .on(RoomEvent.ActiveSpeakersChanged, updateActiveSpeakers)
+        .on(RoomEvent.Disconnected, () => {
+          setActiveSpeakerIds([]);
+          setRoom(null);
+        });
 
       await nextRoom.connect(credentials.server_url, credentials.token);
       setRoom(nextRoom);
@@ -233,6 +242,7 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
   const leave = async () => {
     if (!room) return;
     await room.disconnect();
+    setActiveSpeakerIds([]);
     setRoom(null);
   };
 
@@ -370,12 +380,12 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
           >
             {overlayParticipants.map((participant) => {
               const details = participantDetails.get(participant.identity);
-              return <ParticipantMedia key={participant.identity} participant={participant} displayName={participant.name || details?.user.full_name || "Участник"} roleLabel={details?.role === "teacher" ? "Преподаватель" : "Говорит"} local={participant === room.localParticipant} revision={revision} collapsed={collapsedOverlayVideos.has(participant.identity)} onToggleCollapsed={() => toggleOverlayVideo(participant.identity)} />;
+              return <ParticipantMedia key={participant.identity} participant={participant} displayName={participant.name || details?.user.full_name || "Участник"} roleLabel={details?.role === "teacher" ? "Преподаватель" : "Говорит"} local={participant === room.localParticipant} collapsed={collapsedOverlayVideos.has(participant.identity)} onToggleCollapsed={() => toggleOverlayVideo(participant.identity)} />;
             })}
           </div>
         </div>
       ) : room ? (
-        <div className={`participant-grid${participants.length === 2 ? " participant-grid--two" : ""}`}>
+        <div className={`participant-grid${participants.length === 1 ? " participant-grid--single" : participants.length === 2 ? " participant-grid--two" : ""}`}>
           {participants.map((participant) => {
             const details = participantDetails.get(participant.identity);
             return (
@@ -385,7 +395,6 @@ export function LessonVideoRoom({ lesson, isTeacher, onLessonChanged }: LessonVi
                 displayName={participant.name || details?.user.full_name || "Участник"}
                 roleLabel={details?.role === "teacher" ? "Преподаватель" : "Ученик"}
                 local={participant === room.localParticipant}
-                revision={revision}
               />
             );
           })}

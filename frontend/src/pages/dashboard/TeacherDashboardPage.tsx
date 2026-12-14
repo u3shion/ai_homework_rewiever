@@ -4,7 +4,7 @@ import { apiRequest } from "../../api/client";
 import type { TeacherDashboard } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { ReviewQueueCard } from "../../components/dashboard/ReviewQueueCard";
-import { TeacherScheduleCard } from "../../components/dashboard/TeacherScheduleCard";
+import { DashboardScheduleCard } from "../../components/dashboard/TeacherScheduleCard";
 import { ErrorState, PageLoader } from "../../components/ui/AsyncState";
 import { Badge } from "../../components/ui/Badge";
 import { PageHeader } from "../../components/ui/PageHeader";
@@ -38,7 +38,7 @@ export function TeacherDashboardPage() {
       ) : null}
 
       <section className="dashboard-columns" id="schedule">
-        <TeacherScheduleCard courses={data.courses} initialLessons={data.upcoming_lessons} />
+        <DashboardScheduleCard courses={data.courses} initialLessons={data.upcoming_lessons} />
         <ReviewQueueCard items={data.review_queue} />
       </section>
     </div>

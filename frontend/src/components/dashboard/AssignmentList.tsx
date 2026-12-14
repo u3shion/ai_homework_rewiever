@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 import type { StudentDashboardAssignment } from "../../api/types";
 import { formatDateTime } from "../../lib/format";
 import { EmptyState } from "../ui/AsyncState";
@@ -11,7 +13,7 @@ export function AssignmentList({ assignments }: { assignments: StudentDashboardA
   return (
     <div className="entity-list">
       {assignments.map((assignment) => (
-        <article className="entity-row" key={assignment.id}>
+        <Link className="entity-row" to={`/assignments/${assignment.id}`} key={assignment.id}>
           <div className="entity-row__icon"><Icon name="assignment" size={19} /></div>
           <div className="entity-row__copy">
             <h3>{assignment.title}</h3>
@@ -20,7 +22,7 @@ export function AssignmentList({ assignments }: { assignments: StudentDashboardA
           <div className="entity-row__meta">
             {assignment.is_overdue ? <Badge tone="danger">Просрочено</Badge> : <StatusBadge status={assignment.recipient_status} />}
           </div>
-        </article>
+        </Link>
       ))}
     </div>
   );

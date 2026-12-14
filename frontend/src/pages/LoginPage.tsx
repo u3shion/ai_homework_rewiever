@@ -1,7 +1,8 @@
 import { FormEvent, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 
 import { useAuth } from "../auth/AuthContext";
+import { AuthArt } from "../components/auth/AuthArt";
 import { Icon } from "../components/ui/Icon";
 
 export function LoginPage() {
@@ -32,25 +33,12 @@ export function LoginPage() {
 
   return (
     <main className="login-page">
-      <section className="login-art">
-        <div className="login-art__brand"><span>E</span>Edulens</div>
-        <div className="login-art__content">
-          <span className="eyebrow eyebrow--inverse">Обучение, которое видно</span>
-          <h1>Понимайте прогресс ученика после каждого занятия.</h1>
-          <p>Записи, домашние работы, карта знаний и персональный план — в одном спокойном рабочем пространстве.</p>
-          <div className="login-art__signal">
-            <div><strong>72%</strong><span>усвоение темы</span></div>
-            <div className="mini-chart"><i /><i /><i /><i /><i /></div>
-          </div>
-        </div>
-        <p className="login-art__caption">Локальная AI-аналитика · данные остаются под вашим контролем</p>
-      </section>
+      <AuthArt />
       <section className="login-panel">
         <form className="login-form" onSubmit={submit}>
           <div>
             <span className="eyebrow">Добро пожаловать</span>
             <h2>Вход в Edulens</h2>
-            <p>Используйте аккаунт преподавателя или ученика.</p>
           </div>
           {error ? <div className="form-error"><Icon name="alert" size={18} />{error}</div> : null}
           <label className="field">
@@ -64,6 +52,7 @@ export function LoginPage() {
           <button className="button button--primary button--large" disabled={submitting}>
             {submitting ? "Входим…" : "Войти"}
           </button>
+          <p className="auth-switch">Нет аккаунта? <Link to="/register">Зарегистрироваться</Link></p>
           <div className="demo-switcher">
             <span>Демо-вход:</span>
             <button type="button" onClick={() => setEmail("demo.teacher@example.com")}>Преподаватель</button>

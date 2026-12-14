@@ -56,12 +56,12 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
     setDrafts(Object.fromEntries(assignment.items.map((item) => [item.id, existing.get(item.id) ?? initialContent(item)])));
   }, [assignment.items, submissionQuery.data]);
 
-  const createAttempt = async () => {
+  const createSubmission = async () => {
     try {
       await apiRequest(`/assignments/${assignment.id}/submissions`, { method: "POST" });
-      await submissionsQuery.refetch();
+      await submissionsQuery.refetch({ silent: true });
     } catch (reason) {
-      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось создать попытку" });
+      setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось начать выполнение" });
     }
   };
 
@@ -74,7 +74,7 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
         body: JSON.stringify({ content: drafts[item.id] ?? initialContent(item) }),
       });
       setToast({ id: Date.now(), tone: "success", message: `Ответ «${item.title}» сохранён` });
-      await submissionQuery.refetch();
+      await submissionQuery.refetch({ silent: true });
       return answer;
     } catch (reason) {
       setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось сохранить ответ" });
@@ -96,7 +96,7 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
     try {
       await apiRequest(`/submissions/${current.id}/attachments`, { method: "POST", body: form });
       setToast({ id: Date.now(), tone: "success", message: `Файл ${file.name} загружен` });
-      await submissionQuery.refetch();
+      await submissionQuery.refetch({ silent: true });
     } catch (reason) {
       setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось загрузить файл" });
     } finally {
@@ -105,11 +105,11 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
     }
   };
 
-  const submitAttempt = async () => {
+  const submitWork = async () => {
     if (!current || !window.confirm("Отправить работу преподавателю? После отправки ответы нельзя будет изменить.")) return;
     try {
       await apiRequest(`/submissions/${current.id}/submit`, { method: "POST" });
-      await Promise.all([submissionsQuery.refetch(), submissionQuery.refetch()]);
+      await Promise.all([submissionsQuery.refetch({ silent: true }), submissionQuery.refetch({ silent: true })]);
       setToast({ id: Date.now(), tone: "success", message: "Работа отправлена преподавателю" });
     } catch (reason) {
       setToast({ id: Date.now(), tone: "error", message: reason instanceof Error ? reason.message : "Не удалось отправить работу" });
@@ -118,18 +118,22 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
 
   if (submissionsQuery.loading) return <PageLoader />;
   if (submissionsQuery.error) return <ErrorState message={submissionsQuery.error} onRetry={() => void submissionsQuery.refetch()} />;
-  if (!current) return <EmptyState title="Работа ещё не начата" text="Создайте попытку — ответы будут сохраняться в черновике." action={<button className="button button--primary" onClick={() => void createAttempt()}>Начать выполнение</button>} />;
+  if (!current) return <EmptyState title="Работа ещё не начата" text="Начните выполнение — ответы будут сохраняться в черновике." action={<button className="button button--primary" onClick={() => void createSubmission()}>Начать выполнение</button>} />;
   if (submissionQuery.loading) return <PageLoader />;
-  if (submissionQuery.error || !submissionQuery.data) return <ErrorState message={submissionQuery.error ?? "Попытка не найдена"} onRetry={() => void submissionQuery.refetch()} />;
+  if (submissionQuery.error || !submissionQuery.data) return <ErrorState message={submissionQuery.error ?? "Работа не найдена"} onRetry={() => void submissionQuery.refetch()} />;
   const submission = submissionQuery.data;
   const editable = submission.status === "draft";
+  const totalScore = Number(reviewQuery.data?.total_score ?? 0);
+  const maxScore = Number(assignment.max_score);
+  const scorePercentage = Number.isFinite(totalScore) && Number.isFinite(maxScore) && maxScore > 0
+    ? Math.min(100, Math.max(0, totalScore / maxScore * 100))
+    : 0;
 
   return <>
     <Toast notice={toast} onClose={() => setToast(null)} />
     <div className="submission-toolbar">
-      <div><StatusBadge status={submission.status} /><span>Попытка {submission.attempt_number} из {assignment.max_attempts}</span></div>
-      {editable ? <button className="button button--primary" onClick={() => void submitAttempt()}>Отправить работу</button> : null}
-      {!editable && assignment.recipient_status === "changes_requested" && submission.attempt_number < assignment.max_attempts ? <button className="button button--primary" onClick={() => void createAttempt()}>Новая попытка</button> : null}
+      <div><StatusBadge status={submission.status} /></div>
+      {editable ? <button className="button button--primary" onClick={() => void submitWork()}>Отправить работу</button> : null}
     </div>
     <div className="assignment-work-list">
       {assignment.items.sort((a, b) => a.position - b.position).map((item, index) => {
@@ -156,8 +160,8 @@ export function StudentSubmissionPanel({ assignment }: { assignment: AssignmentD
     <section id="feedback" className="anchored-section student-feedback">
       <div className="section-heading"><div><span className="eyebrow">Результат</span><h2>Обратная связь преподавателя</h2></div></div>
       {reviewQuery.loading ? <PageLoader /> : reviewQuery.error ? <ErrorState message={reviewQuery.error} onRetry={() => void reviewQuery.refetch()} /> : reviewQuery.data ? <Card><CardBody>
-        <div className="review-result"><div><strong>{reviewQuery.data.total_score}</strong><span>из {assignment.max_score}</span></div><div><StatusBadge status={reviewQuery.data.status} /><p>{reviewQuery.data.summary ?? "Комментарий не добавлен."}</p></div></div>
-        {reviewQuery.data.comments.length ? <div className="feedback-list">{reviewQuery.data.comments.map((comment) => <article key={comment.id}><Badge tone={comment.kind === "strength" ? "success" : comment.kind === "error" ? "danger" : "info"}>{comment.kind}</Badge><p>{comment.body}</p></article>)}</div> : null}
+        <div className="review-result"><div className="review-score-ring" style={{ background: `conic-gradient(var(--primary) ${scorePercentage}%, var(--primary-soft) 0)` }}><strong>{reviewQuery.data.total_score}</strong><span>из {assignment.max_score}</span></div><div><StatusBadge status={reviewQuery.data.status} /><p>{reviewQuery.data.summary ?? "Комментарий не добавлен."}</p></div></div>
+        {reviewQuery.data.comments.length ? <div className="feedback-list">{reviewQuery.data.comments.map((comment) => <article key={comment.id}><p>{comment.body}</p></article>)}</div> : null}
       </CardBody></Card> : <EmptyState title="Проверка ещё не опубликована" text={submission.submitted_at ? `Работа отправлена ${formatDateTime(submission.submitted_at)}. Здесь появится оценка и комментарии.` : "Сначала отправьте работу."} />}
     </section>
   </>;

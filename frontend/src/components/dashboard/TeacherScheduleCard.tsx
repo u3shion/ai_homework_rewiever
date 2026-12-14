@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { apiRequest } from "../../api/client";
-import type { DashboardLesson, Lesson, TeacherDashboardCourse } from "../../api/types";
+import type { DashboardLesson, Lesson } from "../../api/types";
 import { Card, CardBody } from "../ui/Card";
 import { Icon } from "../ui/Icon";
 import { LessonList } from "./LessonList";
@@ -34,7 +34,9 @@ function lessonWord(count: number): string {
   return "занятий";
 }
 
-export const TeacherScheduleCard = memo(function TeacherScheduleCard({ courses, initialLessons }: { courses: TeacherDashboardCourse[]; initialLessons: DashboardLesson[] }) {
+type ScheduleCourse = { id: string; title: string };
+
+export const DashboardScheduleCard = memo(function DashboardScheduleCard({ courses, initialLessons }: { courses: ScheduleCourse[]; initialLessons: DashboardLesson[] }) {
   const [selectedDate, setSelectedDate] = useState(() => startOfDay(new Date()));
   const [lessons, setLessons] = useState<DashboardLesson[]>(() => initialLessons.filter((lesson) => isSameDay(new Date(lesson.scheduled_start_at), new Date())));
   const [loaded, setLoaded] = useState(true);

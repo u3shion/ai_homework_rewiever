@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { apiRequest } from "../api/client";
-import type { Assignment, AssignmentDetails, Course, StudentDashboard } from "../api/types";
+import type { Assignment, AssignmentDetails, AssignmentListItem, StudentDashboard } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { EmptyState, ErrorState, PageLoader } from "../components/ui/AsyncState";
 import { Badge, StatusBadge } from "../components/ui/Badge";
@@ -15,8 +15,7 @@ import { formatDateTime } from "../lib/format";
 
 export function AssignmentsPage() {
   const { user } = useAuth();
-  const assignmentsQuery = useApiQuery(() => apiRequest<Assignment[]>("/assignments"), []);
-  const coursesQuery = useApiQuery(() => apiRequest<Course[]>("/courses"), []);
+  const assignmentsQuery = useApiQuery(() => apiRequest<AssignmentListItem[]>("/assignments"), []);
   const assignmentIds = assignmentsQuery.data?.map((assignment) => assignment.id).join(",") ?? "";
   const detailsQuery = useApiQuery(
     () => user?.role === "student" && assignmentsQuery.data
@@ -30,7 +29,6 @@ export function AssignmentsPage() {
   );
   const [archivingId, setArchivingId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastNotice | null>(null);
-  const courseNames = useMemo(() => new Map(coursesQuery.data?.map((course) => [course.id, course.title]) ?? []), [coursesQuery.data]);
   if (assignmentsQuery.loading) return <PageLoader />;
   if (assignmentsQuery.error || !assignmentsQuery.data) return <ErrorState message={assignmentsQuery.error ?? "Нет данных"} onRetry={() => void assignmentsQuery.refetch()} />;
   const dashboardStatus = new Map(studentDashboardQuery.data?.assignments.map((item) => [item.id, item]) ?? []);
@@ -60,7 +58,7 @@ export function AssignmentsPage() {
     }
   };
 
-  const grid = (items: Assignment[]) => items.length ? (
+  const grid = (items: AssignmentListItem[], showCourse = true) => items.length ? (
     <div className="assignment-grid">
       {items.map((assignment) => {
         const personalized = dashboardStatus.get(assignment.id);
@@ -69,7 +67,7 @@ export function AssignmentsPage() {
           <article className={`assignment-card${canManage && assignment.status !== "archived" ? " assignment-card--archivable" : ""}`} key={assignment.id}>
             <Link className="assignment-card__link" to={`/assignments/${assignment.id}`}>
               <header><div className="entity-row__icon"><Icon name="assignment" size={20} /></div><StatusBadge status={status} /></header>
-              <div><span>{courseNames.get(assignment.course_id) ?? "Курс"}</span><h3>{assignment.title}</h3><p>{assignment.description ?? "Описание задания не добавлено."}</p></div>
+              <div>{showCourse ? <span>{assignment.course_title}</span> : null}<h3>{assignment.title}</h3><p>{assignment.description ?? "Описание задания не добавлено."}</p></div>
               <footer><span>Срок: {formatDateTime(assignment.due_at)}</span>{personalized?.is_overdue ? <Badge tone="danger">Просрочено</Badge> : <strong>{assignment.max_score} баллов</strong>}</footer>
             </Link>
             {canManage && assignment.status !== "archived" ? <button className="assignment-card__archive-button" type="button" title="Перенести в архив" aria-label={`Перенести задание «${assignment.title}» в архив`} disabled={archivingId !== null} onClick={() => void archiveAssignment(assignment)}><Icon name="archive" size={18} /></button> : null}
@@ -79,14 +77,31 @@ export function AssignmentsPage() {
     </div>
   ) : <EmptyState title="Нет заданий" text="В этой группе пока нет заданий." />;
 
+  const groupedGrid = (items: AssignmentListItem[], scope: string) => {
+    if (!items.length) return <EmptyState title="Нет заданий" text="В этой группе пока нет заданий." />;
+    const groups = new Map<string, AssignmentListItem[]>();
+    items.forEach((assignment) => groups.set(assignment.course_id, [...(groups.get(assignment.course_id) ?? []), assignment]));
+    return <div className="assignment-course-groups">
+      {[...groups.entries()]
+        .sort(([, firstAssignments], [, secondAssignments]) => firstAssignments[0].course_title.localeCompare(secondAssignments[0].course_title, "ru"))
+        .map(([courseId, courseAssignments]) => {
+          const headingId = `${scope}-course-${courseId}`;
+          return <section className="assignment-course-group" aria-labelledby={headingId} key={courseId}>
+            <div className="assignment-course-group__heading"><h2 id={headingId}>{courseAssignments[0].course_title}</h2><span className="counter">{courseAssignments.length}</span></div>
+            {grid(courseAssignments, false)}
+          </section>;
+        })}
+    </div>;
+  };
+
   return (
     <div className="page-enter">
       <Toast notice={toast} onClose={() => setToast(null)} />
       <PageHeader title="Задания" actions={user?.role === "teacher" || user?.role === "admin" ? <Link className="button button--primary" to="/assignments/new">Новое задание</Link> : null} />
       <Card><CardBody>
-        <section id="active" className="anchored-section"><div className="section-heading"><div><span className="eyebrow">В работе</span><h2>Активные задания</h2></div><span className="counter">{active.length}</span></div>{grid(active)}</section>
+        <section id="active" className="anchored-section"><div className="section-heading assignment-status-heading"><span className="eyebrow">В работе</span><span className="counter">{active.length}</span></div>{groupedGrid(active, "active")}</section>
         {canManage ? <section id="drafts" className="anchored-section"><div className="section-heading"><div><span className="eyebrow">Подготовка</span><h2>Черновики</h2></div><span className="counter">{drafts.length}</span></div>{grid(drafts)}</section> : null}
-        <section id="archive" className="anchored-section"><div className="section-heading"><div><span className="eyebrow">Завершённые</span><h2>Архив</h2></div><span className="counter">{archived.length}</span></div>{grid(archived)}</section>
+        <section id="archive" className="anchored-section"><div className="section-heading assignment-status-heading"><span className="eyebrow">Завершённые</span><span className="counter">{archived.length}</span></div>{groupedGrid(archived, "completed")}</section>
       </CardBody></Card>
     </div>
   );

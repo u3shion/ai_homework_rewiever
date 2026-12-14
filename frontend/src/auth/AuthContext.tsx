@@ -8,12 +8,20 @@ import {
 } from "react";
 
 import { apiRequest } from "../api/client";
-import type { Session, User } from "../api/types";
+import type { Session, User, UserRole } from "../api/types";
+
+interface RegistrationData {
+  email: string;
+  full_name: string;
+  password: string;
+  role: Exclude<UserRole, "admin">;
+}
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<User>;
+  register: (data: RegistrationData) => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -38,6 +46,14 @@ export function AuthProvider({ children }: PropsWithChildren) {
         const session = await apiRequest<Session>("/auth/login", {
           method: "POST",
           body: JSON.stringify({ email, password }),
+        });
+        setUser(session.user);
+        return session.user;
+      },
+      register: async (data) => {
+        const session = await apiRequest<Session>("/auth/register", {
+          method: "POST",
+          body: JSON.stringify(data),
         });
         setUser(session.user);
         return session.user;
