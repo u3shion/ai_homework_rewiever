@@ -14,6 +14,7 @@ class UserRead(BaseModel):
     full_name: str
     role: UserRole
     is_active: bool
+    avatar_url: str | None = None
     created_at: datetime
 
 
@@ -27,6 +28,11 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=2, max_length=200)
     is_active: bool | None = None
+
+
+class ProfileUpdate(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=2, max_length=200)
 
 
 class UserList(BaseModel):

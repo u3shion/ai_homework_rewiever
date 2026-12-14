@@ -902,6 +902,27 @@
 .login-form { display: grid; width: min(420px, 100%); gap: 20px; }
 .login-form > div:first-child { display: grid; gap: 7px; margin-bottom: 6px; }
 .login-form h2 { font-size: 2rem; }
+
+.profile-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(330px, .65fr); align-items: start; gap: 18px; }
+.profile-card { padding: 22px; }
+.profile-avatar-row { display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 22px; }
+.profile-avatar-row > .avatar { width: 76px; height: 76px; font-size: 1.2rem; }
+.profile-avatar-copy { display: grid; min-width: 0; flex: 1; gap: 2px; }
+.profile-avatar-copy strong { font-size: 1.05rem; }
+.profile-avatar-copy span { color: var(--text-soft); font-size: .82rem; }
+.profile-avatar-copy small { margin-top: 5px; color: var(--text-faint); font-size: .72rem; }
+.profile-avatar-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.profile-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding-top: 22px; }
+.profile-form__wide, .profile-form__footer { grid-column: 1 / -1; }
+.profile-form__footer { display: flex; min-height: 42px; align-items: center; justify-content: flex-end; gap: 16px; }
+.profile-side { display: grid; gap: 18px; }
+.profile-security-card { padding: 20px; }
+.profile-security-card > header { display: grid; gap: 4px; margin-bottom: 18px; }
+.profile-security-card > header p, .profile-logout-card p { font-size: .8rem; }
+.profile-security-card form { display: grid; gap: 14px; }
+.profile-security-card form > .button { justify-self: start; margin-top: 2px; }
+.profile-logout-card { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px; }
+.profile-logout-card > div { display: grid; gap: 3px; }
 .auth-switch { text-align: center; color: var(--text-faint); font-size: .82rem; }
 .auth-switch a { color: var(--primary); font-weight: 750; }
 .auth-role-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; border: 0; padding: 0; }

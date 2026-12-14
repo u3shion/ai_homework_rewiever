@@ -47,7 +47,7 @@ export function Topbar({ user, onMenu }: { user: User; onMenu: () => void }) {
         </button>
         {noticeOpen ? <div className="notification-popover"><strong>Уведомлений нет</strong><span>Новые задания и результаты появятся здесь.</span></div> : null}
         <div className="topbar__profile">
-          <Avatar name={user.full_name} size="small" />
+          <Avatar name={user.full_name} src={user.avatar_url} size="small" />
           <div>
             <strong>{user.full_name}</strong>
             <span>{user.role === "teacher" ? "Преподаватель" : user.role === "student" ? "Ученик" : "Администратор"}</span>

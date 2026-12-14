@@ -23,6 +23,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<User>;
   register: (data: RegistrationData) => Promise<User>;
   logout: () => Promise<void>;
+  setCurrentUser: (user: User | null) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -62,6 +63,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
         await apiRequest("/auth/logout", { method: "POST" });
         setUser(null);
       },
+      setCurrentUser: setUser,
     }),
     [loading, user],
   );

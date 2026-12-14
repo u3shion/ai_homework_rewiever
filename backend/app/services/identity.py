@@ -24,7 +24,7 @@ from app.models.session import UserSession
 from app.models.student_teacher import StudentTeacher
 from app.models.user import User, UserRole
 from app.repositories.identity import IdentityRepository
-from app.schemas.user import UserCreate, UserUpdate
+from app.schemas.user import ProfileUpdate, UserCreate, UserUpdate
 from app.services.audit import add_audit_log
 
 
@@ -191,6 +191,28 @@ class IdentityService:
             details={"fields": sorted(updates)},
         )
         await self.db.commit()
+        return user
+
+    async def update_profile(self, user: User, payload: ProfileUpdate) -> User:
+        email = normalize_email(str(payload.email))
+        existing = await self.repo.get_user_by_email(email)
+        if existing and existing.id != user.id:
+            raise EmailAlreadyExistsError
+        user.email = email
+        user.full_name = payload.full_name.strip()
+        add_audit_log(
+            self.db,
+            actor_user_id=user.id,
+            action="user.profile_updated",
+            target_type="user",
+            target_id=str(user.id),
+            details={"fields": ["email", "full_name"]},
+        )
+        try:
+            await self.db.commit()
+        except IntegrityError as exc:
+            await self.db.rollback()
+            raise EmailAlreadyExistsError from exc
         return user
 
     async def link_teacher_student(

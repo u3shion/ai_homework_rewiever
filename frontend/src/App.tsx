@@ -18,6 +18,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { LogoutPage } from "./pages/LogoutPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { ProgressPage } from "./pages/ProgressPage";
+import { ProfilePage } from "./pages/ProfilePage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { StudentsPage } from "./pages/StudentsPage";
 import { StudentDetailsPage } from "./pages/StudentDetailsPage";
@@ -43,6 +44,7 @@ export default function App() {
             <Route path="assignments/new" element={<RoleRoute roles={["teacher"]}><CreateAssignmentPage /></RoleRoute>} />
             <Route path="assignments/:assignmentId" element={<AssignmentDetailsPage />} />
             <Route path="progress" element={<RoleRoute roles={["student"]}><ProgressPage /></RoleRoute>} />
+            <Route path="profile" element={<ProfilePage />} />
             <Route path="boards" element={<BoardsPage />} />
             <Route path="boards/:boardId" element={<BoardEditorPage />} />
             <Route path="*" element={<NotFoundPage />} />

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
 
 import type { User, UserRole } from "../../api/types";
 import { Avatar } from "../ui/Avatar";
@@ -212,13 +212,13 @@ export function Sidebar({
         </div>
 
         <footer className="sidebar__footer">
-          <div className="sidebar__profile" title={user.full_name}>
-            <Avatar name={user.full_name} size="small" tone="violet" />
+          <Link className="sidebar__profile" to="/profile" title="Открыть личный кабинет">
+            <Avatar name={user.full_name} src={user.avatar_url} size="small" tone="violet" />
             <div>
               <strong>{user.full_name}</strong>
               <span>{user.role === "teacher" ? "Преподаватель" : user.role === "student" ? "Ученик" : "Администратор"}</span>
             </div>
-          </div>
+          </Link>
         </footer>
       </aside>
     </>
