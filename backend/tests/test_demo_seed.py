@@ -9,6 +9,7 @@ from app.demo.seed import (
     seed_demo_data,
 )
 from app.models.academic import Course
+from app.models.assignments import Assignment
 from app.models.user import User
 from app.services.dashboard import DashboardService
 from app.services.mastery import MasteryService
@@ -39,18 +40,26 @@ async def test_demo_seed_is_complete_and_idempotent(db: AsyncSession) -> None:
     assert student is not None
     assert verify_password(password, teacher.password_hash)
     assert verify_password(password, student.password_hash)
+    teacher_course_count = await db.scalar(
+        select(func.count(Course.id)).where(Course.teacher_id == teacher.id)
+    )
+    assignment_count = await db.scalar(
+        select(func.count(Assignment.id)).where(Assignment.created_by_id == teacher.id)
+    )
+    assert teacher_course_count == 3
+    assert assignment_count == 8
 
     student_dashboard = await DashboardService(db).for_student(student.id)
-    assert student_dashboard.summary.course_count == 1
-    assert student_dashboard.summary.upcoming_lesson_count == 1
-    assert student_dashboard.summary.pending_assignment_count == 1
+    assert student_dashboard.summary.course_count == 3
+    assert student_dashboard.summary.upcoming_lesson_count == 5
+    assert student_dashboard.summary.pending_assignment_count == 3
     assert student_dashboard.summary.learning_plan_item_count == 2
-    assert student_dashboard.courses[0].board_count == 1
+    assert sum(course.board_count for course in student_dashboard.courses) == 1
 
     teacher_dashboard = await DashboardService(db).for_teacher(teacher.id)
-    assert teacher_dashboard.summary.course_count == 1
+    assert teacher_dashboard.summary.course_count == 3
     assert teacher_dashboard.summary.student_count == 1
-    assert teacher_dashboard.summary.upcoming_lesson_count == 1
+    assert teacher_dashboard.summary.upcoming_lesson_count == 5
 
     mastery = await MasteryService(db).get_student_profile(
         first.course_id, first.student_id, teacher

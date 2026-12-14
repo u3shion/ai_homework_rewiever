@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.academic import (
     Course,
     CourseEnrollment,
+    CourseStatus,
     EnrollmentStatus,
     Lesson,
     LessonParticipant,
@@ -21,7 +22,7 @@ from app.models.assignments import (
     Submission,
     SubmissionStatus,
 )
-from app.models.boards import Board, BoardStatus
+from app.models.boards import Board, BoardScope, BoardStatus, BoardStudent
 from app.models.learning_plans import (
     LearningPlan,
     LearningPlanItem,
@@ -50,6 +51,7 @@ class DashboardRepository:
                 .where(
                     CourseEnrollment.student_id == student_id,
                     CourseEnrollment.status != EnrollmentStatus.REMOVED,
+                    Course.status == CourseStatus.ACTIVE,
                 )
                 .order_by(Subject.name, Course.title)
             )
@@ -82,6 +84,7 @@ class DashboardRepository:
                 )
                 .where(
                     LessonParticipant.user_id == student_id,
+                    Course.status == CourseStatus.ACTIVE,
                     Lesson.status.in_(
                         [LessonStatus.SCHEDULED, LessonStatus.IN_PROGRESS]
                     ),
@@ -124,6 +127,7 @@ class DashboardRepository:
                 .join(Course, Course.id == Assignment.course_id)
                 .where(
                     AssignmentRecipient.student_id == student_id,
+                    Course.status == CourseStatus.ACTIVE,
                     Assignment.status == AssignmentStatus.PUBLISHED,
                     AssignmentRecipient.status != RecipientStatus.GRADED,
                 )
@@ -197,12 +201,17 @@ class DashboardRepository:
         self, *, student_id: uuid.UUID | None = None
     ) -> dict[uuid.UUID, int]:
         query = (
-            select(Board.course_id, func.count(Board.id))
-            .where(Board.status == BoardStatus.ACTIVE)
+            select(Board.course_id, func.count(func.distinct(Board.id)))
+            .where(
+                Board.status == BoardStatus.ACTIVE,
+                Board.scope == BoardScope.SHARED,
+            )
             .group_by(Board.course_id)
         )
         if student_id is not None:
-            query = query.where(Board.student_id == student_id)
+            query = query.join(BoardStudent, BoardStudent.board_id == Board.id).where(
+                BoardStudent.student_id == student_id
+            )
         rows = (await self.db.execute(query)).all()
         return {row[0]: row[1] for row in rows}
 

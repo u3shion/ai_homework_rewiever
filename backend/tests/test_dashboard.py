@@ -25,6 +25,11 @@ async def test_student_and_teacher_dashboards(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     teacher, student, topic, course = await prepare_course(client, db)
+    activated = await client.patch(
+        f"/api/v1/courses/{course['id']}",
+        json={"status": "active"},
+    )
+    assert activated.status_code == 200, activated.text
     start = datetime.now(UTC) + timedelta(days=1)
     lesson_response = await client.post(
         f"/api/v1/courses/{course['id']}/lessons",

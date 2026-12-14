@@ -74,6 +74,7 @@ class TeachingService:
             actor.role is UserRole.STUDENT
             and enrollment
             and enrollment.status is not EnrollmentStatus.REMOVED
+            and course.status in {CourseStatus.ACTIVE, CourseStatus.COMPLETED}
         ):
             return course
         raise PermissionDeniedError("You do not have access to this course")

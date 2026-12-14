@@ -112,6 +112,19 @@ async def test_admin_enrolls_student_and_student_sees_only_their_course(
     await login(client, student.email)
     courses = await client.get("/api/v1/courses")
     assert courses.status_code == 200
+    assert courses.json() == []
+    assert (await client.get(f"/api/v1/courses/{course['id']}")).status_code == 403
+
+    await logout(client)
+    await login(client, "admin@example.com")
+    activated = await client.patch(
+        f"/api/v1/courses/{course['id']}", json={"status": "active"}
+    )
+    assert activated.status_code == 200, activated.text
+
+    await logout(client)
+    await login(client, student.email)
+    courses = await client.get("/api/v1/courses")
     assert [item["id"] for item in courses.json()] == [course["id"]]
 
     await logout(client)
@@ -185,6 +198,38 @@ async def test_lesson_snapshot_details_and_lifecycle(client: AsyncClient, db: As
     assert completed.status_code == 200
     assert completed.json()["status"] == "completed"
     assert completed.json()["actual_ended_at"] is not None
+
+
+async def test_student_sees_completed_lesson_from_draft_course_in_history(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _teacher, student, _subject, course = await prepare_admin_course(client, db)
+    start = datetime(2026, 12, 10, 15, 0, tzinfo=UTC)
+    created = await client.post(
+        f"/api/v1/courses/{course['id']}/lessons",
+        json={
+            "title": "Completed algebra lesson",
+            "scheduled_start_at": start.isoformat(),
+            "scheduled_end_at": (start + timedelta(hours=1)).isoformat(),
+        },
+    )
+    assert created.status_code == 201, created.text
+    lesson_id = created.json()["id"]
+
+    await logout(client)
+    await login(client, student.email)
+    assert (await client.get("/api/v1/lessons")).json() == []
+
+    await logout(client)
+    await login(client, "admin@example.com")
+    assert (await client.post(f"/api/v1/lessons/{lesson_id}/start")).status_code == 200
+    assert (await client.post(f"/api/v1/lessons/{lesson_id}/complete")).status_code == 200
+
+    await logout(client)
+    await login(client, student.email)
+    listed = await client.get("/api/v1/lessons")
+    assert listed.status_code == 200, listed.text
+    assert [lesson["id"] for lesson in listed.json()] == [lesson_id]
 
 
 async def test_lesson_livekit_room_is_created_once_and_participants_receive_tokens(
@@ -529,6 +574,10 @@ async def test_lesson_schedule_is_filtered_by_participant(
         },
     )
     assert lesson.status_code == 201
+    activated = await client.patch(
+        f"/api/v1/courses/{course['id']}", json={"status": "active"}
+    )
+    assert activated.status_code == 200, activated.text
 
     await logout(client)
     await login(client, student.email)

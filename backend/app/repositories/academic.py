@@ -1,12 +1,13 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academic import (
     Course,
     CourseEnrollment,
+    CourseStatus,
     EnrollmentStatus,
     Lesson,
     LessonParticipant,
@@ -55,6 +56,7 @@ class AcademicRepository:
             query = query.join(CourseEnrollment, CourseEnrollment.course_id == Course.id).where(
                 CourseEnrollment.student_id == user.id,
                 CourseEnrollment.status != EnrollmentStatus.REMOVED,
+                Course.status.in_([CourseStatus.ACTIVE, CourseStatus.COMPLETED]),
             )
         result = await self.db.scalars(query.order_by(Course.created_at.desc()))
         return list(result.unique())
@@ -103,6 +105,13 @@ class AcademicRepository:
         if user.role is not UserRole.ADMIN:
             query = query.join(LessonParticipant, LessonParticipant.lesson_id == Lesson.id).where(
                 LessonParticipant.user_id == user.id
+            )
+        if user.role is UserRole.STUDENT:
+            query = query.join(Course, Course.id == Lesson.course_id).where(
+                or_(
+                    Course.status.in_([CourseStatus.ACTIVE, CourseStatus.COMPLETED]),
+                    Lesson.status.in_([LessonStatus.COMPLETED, LessonStatus.CANCELLED]),
+                )
             )
         if starts_from:
             query = query.where(Lesson.scheduled_start_at >= starts_from)

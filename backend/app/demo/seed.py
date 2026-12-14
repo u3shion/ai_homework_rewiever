@@ -16,6 +16,7 @@ from app.models.academic import (
     Lesson,
     LessonParticipant,
     LessonPlanItem,
+    LessonStatus,
     LessonTopic,
     LessonTopicGoal,
     ParticipantRole,
@@ -38,7 +39,7 @@ from app.models.assignments import (
     SubmissionAnswer,
     SubmissionStatus,
 )
-from app.models.boards import Board, BoardRevision
+from app.models.boards import Board, BoardRevision, BoardStudent
 from app.models.learning_plans import (
     LearningPlan,
     LearningPlanItem,
@@ -56,6 +57,8 @@ DEMO_STUDENT_EMAIL = "demo.student@example.com"
 LEGACY_DEMO_TEACHER_EMAIL = "demo.teacher@edulens.local"
 LEGACY_DEMO_STUDENT_EMAIL = "demo.student@edulens.local"
 DEMO_COURSE_TITLE = "Алгебра · 8 класс — демо"
+DEMO_BIOLOGY_COURSE_TITLE = "Биология · 9 класс — демо"
+DEMO_GEOMETRY_COURSE_TITLE = "Геометрия · 8 класс — демо"
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,7 @@ async def seed_demo_data(db: AsyncSession, *, password: str) -> DemoSeedResult:
         password=password,
         legacy_email=LEGACY_DEMO_STUDENT_EMAIL,
     )
+    now = datetime.now(UTC)
     existing_course = await db.scalar(
         select(Course).where(
             Course.teacher_id == teacher.id,
@@ -106,6 +110,18 @@ async def seed_demo_data(db: AsyncSession, *, password: str) -> DemoSeedResult:
             raise RuntimeError(
                 "Existing demo course is missing one of its demo accounts"
             )
+        await _ensure_assignment_showcase(
+            db,
+            teacher=teacher,
+            student=student,
+            now=now,
+        )
+        await _ensure_lesson_showcase(
+            db,
+            teacher=teacher,
+            student=student,
+            now=now,
+        )
         result = await _existing_result(
             db,
             teacher,
@@ -117,7 +133,6 @@ async def seed_demo_data(db: AsyncSession, *, password: str) -> DemoSeedResult:
         await db.commit()
         return result
 
-    now = datetime.now(UTC)
     try:
         if not await db.get(StudentTeacher, (teacher.id, student.id)):
             db.add(
@@ -233,6 +248,18 @@ async def seed_demo_data(db: AsyncSession, *, password: str) -> DemoSeedResult:
             teacher=teacher,
             student=student,
         )
+        await _ensure_assignment_showcase(
+            db,
+            teacher=teacher,
+            student=student,
+            now=now,
+        )
+        lesson = await _ensure_lesson_showcase(
+            db,
+            teacher=teacher,
+            student=student,
+            now=now,
+        )
         await db.commit()
     except Exception:
         await db.rollback()
@@ -301,7 +328,10 @@ async def _existing_result(
 ) -> DemoSeedResult:
     lesson_id = await db.scalar(
         select(Lesson.id)
-        .where(Lesson.course_id == course.id)
+        .where(
+            Lesson.course_id == course.id,
+            Lesson.title == "Практика по квадратным уравнениям",
+        )
         .order_by(Lesson.scheduled_start_at.desc())
         .limit(1)
     )
@@ -346,6 +376,399 @@ async def _existing_result(
         board_id=board_id,
         teacher_password_set=teacher_password_set,
         student_password_set=student_password_set,
+    )
+
+
+async def _ensure_assignment_showcase(
+    db: AsyncSession,
+    *,
+    teacher: User,
+    student: User,
+    now: datetime,
+) -> None:
+    biology_course, biology_topic = await _ensure_demo_course(
+        db,
+        teacher=teacher,
+        student=student,
+        subject_name="Демо: Биология",
+        subject_description="Строение организма и основы общей биологии.",
+        subject_color="#16A085",
+        course_title=DEMO_BIOLOGY_COURSE_TITLE,
+        course_description="Демонстрационный курс с домашними работами по биологии.",
+        topic_title="Клетка и ткани организма",
+        topic_description="Органоиды клетки, ткани и их функции.",
+    )
+    geometry_course, geometry_topic = await _ensure_demo_course(
+        db,
+        teacher=teacher,
+        student=student,
+        subject_name="Демо: Геометрия",
+        subject_description="Планиметрия, углы, треугольники и площади.",
+        subject_color="#8B5CF6",
+        course_title=DEMO_GEOMETRY_COURSE_TITLE,
+        course_description="Демонстрационный курс с домашними работами по геометрии.",
+        topic_title="Треугольники и параллельные прямые",
+        topic_description="Свойства углов, треугольников и вычисление площадей.",
+    )
+
+    await _ensure_active_assignment(
+        db,
+        course=biology_course,
+        teacher=teacher,
+        student=student,
+        topic=biology_topic,
+        title="Клетка: органоиды и функции",
+        description="Сопоставить органоиды клетки с их основными функциями.",
+        instructions="Для каждого ответа добавьте короткое объяснение.",
+        prompt="Опишите функции ядра, митохондрий и рибосом.",
+        reference_answer=(
+            "Ядро хранит ДНК, митохондрии производят энергию, "
+            "рибосомы синтезируют белок."
+        ),
+        due_at=now + timedelta(days=4),
+    )
+    await _ensure_active_assignment(
+        db,
+        course=geometry_course,
+        teacher=teacher,
+        student=student,
+        topic=geometry_topic,
+        title="Площади треугольников",
+        description="Решить задачи на вычисление площади разными способами.",
+        instructions="Запишите формулу и все промежуточные вычисления.",
+        prompt="Найдите площадь треугольника с основанием 12 см и высотой 7 см.",
+        reference_answer="S = 12 × 7 / 2 = 42 см².",
+        due_at=now + timedelta(days=6),
+    )
+    await _ensure_graded_assignment(
+        db,
+        course=biology_course,
+        teacher=teacher,
+        student=student,
+        topic=biology_topic,
+        title="Проверочная: ткани организма",
+        description="Демонстрационная проверенная работа по биологии.",
+        prompt="Назовите основные типы тканей человека и приведите примеры.",
+        reference_answer="Эпителиальная, соединительная, мышечная и нервная ткани.",
+        score=Decimal("8.50"),
+        occurred_at=now - timedelta(days=5),
+    )
+    await _ensure_graded_assignment(
+        db,
+        course=geometry_course,
+        teacher=teacher,
+        student=student,
+        topic=geometry_topic,
+        title="Проверочная: углы при параллельных прямых",
+        description="Демонстрационная проверенная работа по геометрии.",
+        prompt="Найдите неизвестные углы при пересечении двух параллельных прямых секущей.",
+        reference_answer="Использовать равенство соответственных и накрест лежащих углов.",
+        score=Decimal("9.00"),
+        occurred_at=now - timedelta(days=9),
+    )
+
+
+async def _ensure_lesson_showcase(
+    db: AsyncSession,
+    *,
+    teacher: User,
+    student: User,
+    now: datetime,
+) -> Lesson:
+    specs = (
+        (
+            DEMO_COURSE_TITLE,
+            "Практика по квадратным уравнениям",
+            "Разберём дискриминант и потренируемся находить корни.",
+            1,
+            11,
+            0,
+            ("Повторить формулу дискриминанта", "Решить уравнения с проверкой"),
+        ),
+        (
+            DEMO_BIOLOGY_COURSE_TITLE,
+            "Клетка и ткани организма",
+            "Органоиды клетки, типы тканей и их основные функции.",
+            2,
+            12,
+            30,
+            ("Повторить строение клетки", "Сравнить основные типы тканей"),
+        ),
+        (
+            DEMO_BIOLOGY_COURSE_TITLE,
+            "Лабораторная: строение клетки",
+            "Закрепим строение клетки на схеме и разберём функции органоидов.",
+            3,
+            10,
+            0,
+            ("Подписать органоиды на схеме", "Объяснить функции органоидов"),
+        ),
+        (
+            DEMO_GEOMETRY_COURSE_TITLE,
+            "Площади и треугольники",
+            "Формулы площади и практические задачи на треугольники.",
+            4,
+            9,
+            0,
+            ("Повторить формулы площади", "Разобрать задачи с высотой"),
+        ),
+    )
+    result_lesson: Lesson | None = None
+    for (
+        course_title,
+        title,
+        description,
+        days_ahead,
+        hour,
+        minute,
+        plan_titles,
+    ) in specs:
+        course = await db.scalar(
+            select(Course).where(
+                Course.teacher_id == teacher.id,
+                Course.title == course_title,
+            )
+        )
+        if not course:
+            continue
+        start = (now + timedelta(days=days_ahead)).replace(
+            hour=hour,
+            minute=minute,
+            second=0,
+            microsecond=0,
+        )
+        lesson = await db.scalar(
+            select(Lesson).where(
+                Lesson.course_id == course.id,
+                Lesson.title == title,
+            )
+        )
+        if not lesson:
+            lesson = Lesson(
+                course_id=course.id,
+                created_by_id=teacher.id,
+                title=title,
+                description=description,
+                scheduled_start_at=start,
+                scheduled_end_at=start + timedelta(hours=1),
+            )
+            db.add(lesson)
+            await db.flush()
+        else:
+            scheduled_end = lesson.scheduled_end_at
+            if scheduled_end.tzinfo is None:
+                scheduled_end = scheduled_end.replace(tzinfo=UTC)
+            if scheduled_end <= now:
+                lesson.scheduled_start_at = start
+                lesson.scheduled_end_at = start + timedelta(hours=1)
+                lesson.status = LessonStatus.SCHEDULED
+                lesson.actual_started_at = None
+                lesson.actual_ended_at = None
+
+        for user, role in (
+            (teacher, ParticipantRole.TEACHER),
+            (student, ParticipantRole.STUDENT),
+        ):
+            if not await db.get(LessonParticipant, (lesson.id, user.id)):
+                db.add(
+                    LessonParticipant(
+                        lesson_id=lesson.id,
+                        user_id=user.id,
+                        role=role,
+                    )
+                )
+
+        existing_plan_title = await db.scalar(
+            select(LessonPlanItem.title)
+            .where(LessonPlanItem.lesson_id == lesson.id)
+            .limit(1)
+        )
+        if not existing_plan_title:
+            db.add_all(
+                [
+                    LessonPlanItem(
+                        lesson_id=lesson.id,
+                        title=plan_title,
+                        position=position,
+                    )
+                    for position, plan_title in enumerate(plan_titles, start=1)
+                ]
+            )
+
+        topic = await db.scalar(
+            select(Topic)
+            .where(Topic.subject_id == course.subject_id)
+            .order_by(Topic.position, Topic.id)
+            .limit(1)
+        )
+        if topic and not await db.get(LessonTopic, (lesson.id, topic.id)):
+            db.add(
+                LessonTopic(
+                    lesson_id=lesson.id,
+                    topic_id=topic.id,
+                    goal=LessonTopicGoal.PRACTICE,
+                )
+            )
+        if course_title == DEMO_COURSE_TITLE:
+            result_lesson = lesson
+        await db.flush()
+
+    if result_lesson is None:
+        raise RuntimeError("Demo lesson courses were not created")
+    return result_lesson
+
+
+async def _ensure_demo_course(
+    db: AsyncSession,
+    *,
+    teacher: User,
+    student: User,
+    subject_name: str,
+    subject_description: str,
+    subject_color: str,
+    course_title: str,
+    course_description: str,
+    topic_title: str,
+    topic_description: str,
+) -> tuple[Course, Topic]:
+    subject = await db.scalar(
+        select(Subject).where(
+            Subject.owner_id == teacher.id,
+            Subject.name == subject_name,
+        )
+    )
+    if not subject:
+        subject = Subject(
+            owner_id=teacher.id,
+            name=subject_name,
+            description=subject_description,
+            color=subject_color,
+        )
+        db.add(subject)
+        await db.flush()
+
+    topic = await db.scalar(
+        select(Topic).where(
+            Topic.subject_id == subject.id,
+            Topic.title == topic_title,
+        )
+    )
+    if not topic:
+        topic = Topic(
+            subject_id=subject.id,
+            title=topic_title,
+            description=topic_description,
+            position=1,
+        )
+        db.add(topic)
+        await db.flush()
+
+    course = await db.scalar(
+        select(Course).where(
+            Course.teacher_id == teacher.id,
+            Course.title == course_title,
+        )
+    )
+    if not course:
+        course = Course(
+            subject_id=subject.id,
+            teacher_id=teacher.id,
+            created_by_id=teacher.id,
+            title=course_title,
+            description=course_description,
+            status=CourseStatus.ACTIVE,
+            starts_on=datetime.now(UTC).date(),
+        )
+        db.add(course)
+        await db.flush()
+
+    enrollment = await db.get(CourseEnrollment, (course.id, student.id))
+    if not enrollment:
+        db.add(
+            CourseEnrollment(
+                course_id=course.id,
+                student_id=student.id,
+                created_by_id=teacher.id,
+                status=EnrollmentStatus.ACTIVE,
+            )
+        )
+    elif enrollment.status is EnrollmentStatus.REMOVED:
+        enrollment.status = EnrollmentStatus.ACTIVE
+    await db.flush()
+    return course, topic
+
+
+async def _ensure_active_assignment(
+    db: AsyncSession,
+    *,
+    course: Course,
+    teacher: User,
+    student: User,
+    topic: Topic,
+    title: str,
+    description: str,
+    instructions: str,
+    prompt: str,
+    reference_answer: str,
+    due_at: datetime,
+) -> Assignment:
+    existing = await db.scalar(
+        select(Assignment).where(
+            Assignment.course_id == course.id,
+            Assignment.title == title,
+        )
+    )
+    if existing:
+        return existing
+    return await _add_showcase_active_assignment(
+        db,
+        course=course,
+        teacher=teacher,
+        student=student,
+        topic=topic,
+        title=title,
+        description=description,
+        instructions=instructions,
+        prompt=prompt,
+        reference_answer=reference_answer,
+        due_at=due_at,
+    )
+
+
+async def _ensure_graded_assignment(
+    db: AsyncSession,
+    *,
+    course: Course,
+    teacher: User,
+    student: User,
+    topic: Topic,
+    title: str,
+    description: str,
+    prompt: str,
+    reference_answer: str,
+    score: Decimal,
+    occurred_at: datetime,
+) -> None:
+    existing = await db.scalar(
+        select(Assignment).where(
+            Assignment.course_id == course.id,
+            Assignment.title == title,
+        )
+    )
+    if existing:
+        return
+    await _add_graded_assignment(
+        db,
+        course=course,
+        teacher=teacher,
+        student=student,
+        topic=topic,
+        title=title,
+        description=description,
+        prompt=prompt,
+        reference_answer=reference_answer,
+        score=score,
+        occurred_at=occurred_at,
     )
 
 
@@ -414,12 +837,15 @@ async def _add_graded_assignment(
     title: str,
     score: Decimal,
     occurred_at: datetime,
+    description: str = "Демонстрационная проверенная работа.",
+    prompt: str = "Решите квадратное уравнение и объясните ход решения.",
+    reference_answer: str = "Использовать дискриминант или теорему Виета.",
 ) -> None:
     assignment = Assignment(
         course_id=course.id,
         created_by_id=teacher.id,
         title=title,
-        description="Демонстрационная проверенная работа.",
+        description=description,
         status=AssignmentStatus.PUBLISHED,
         due_at=occurred_at,
         max_score=Decimal("10.00"),
@@ -432,10 +858,10 @@ async def _add_graded_assignment(
         assignment_id=assignment.id,
         item_type=AssignmentItemType.TEXT,
         title="Решение задачи",
-        prompt="Решите квадратное уравнение и объясните ход решения.",
+        prompt=prompt,
         position=1,
         max_score=Decimal("10.00"),
-        reference_answer={"text": "Использовать дискриминант или теорему Виета."},
+        reference_answer={"text": reference_answer},
     )
     db.add(item)
     await db.flush()
@@ -539,6 +965,67 @@ async def _add_active_assignment(
                 title="Метод и ответ",
                 description="Корректно вычислены дискриминант и корни.",
                 guidance="Ожидаются корни 3 и 4 с проверкой.",
+                position=1,
+                max_score=Decimal("10.00"),
+            ),
+            AssignmentRecipient(
+                assignment_id=assignment.id,
+                student_id=student.id,
+                status=RecipientStatus.ASSIGNED,
+            ),
+        ]
+    )
+    return assignment
+
+
+async def _add_showcase_active_assignment(
+    db: AsyncSession,
+    *,
+    course: Course,
+    teacher: User,
+    student: User,
+    topic: Topic,
+    title: str,
+    description: str,
+    instructions: str,
+    prompt: str,
+    reference_answer: str,
+    due_at: datetime,
+) -> Assignment:
+    assignment = Assignment(
+        course_id=course.id,
+        created_by_id=teacher.id,
+        title=title,
+        description=description,
+        instructions=instructions,
+        status=AssignmentStatus.PUBLISHED,
+        due_at=due_at,
+        max_score=Decimal("10.00"),
+        max_attempts=2,
+        published_at=due_at - timedelta(days=7),
+    )
+    db.add(assignment)
+    await db.flush()
+    item = AssignmentItem(
+        assignment_id=assignment.id,
+        item_type=AssignmentItemType.TEXT,
+        title="Развёрнутый ответ",
+        prompt=prompt,
+        position=1,
+        max_score=Decimal("10.00"),
+        reference_answer={"text": reference_answer},
+    )
+    db.add(item)
+    await db.flush()
+    db.add_all(
+        [
+            AssignmentTopic(assignment_id=assignment.id, topic_id=topic.id),
+            RubricCriterion(
+                assignment_id=assignment.id,
+                item_id=item.id,
+                title="Корректность и полнота ответа",
+                description="Ответ верный, полный и содержит необходимые пояснения.",
+                guidance=f"Ориентир для проверки: {reference_answer}",
                 position=1,
                 max_score=Decimal("10.00"),
             ),
@@ -663,4 +1150,5 @@ async def _add_board(
             saved_by_id=teacher.id,
         )
     )
+    db.add(BoardStudent(board_id=board.id, student_id=student.id))
     return board
