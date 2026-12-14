@@ -9,7 +9,6 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
-    ForeignKeyConstraint,
     Integer,
     String,
     UniqueConstraint,
@@ -25,21 +24,29 @@ class BoardStatus(enum.StrEnum):
     ARCHIVED = "archived"
 
 
+class BoardScope(enum.StrEnum):
+    SHARED = "shared"
+    PERSONAL = "personal"
+
+
 class Board(Base):
     __tablename__ = "boards"
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["course_id", "student_id"],
-            ["course_enrollments.course_id", "course_enrollments.student_id"],
-            ondelete="CASCADE",
-            name="fk_boards_enrollment",
+        CheckConstraint(
+            "(scope = 'SHARED' AND course_id IS NOT NULL) OR "
+            "(scope = 'PERSONAL' AND course_id IS NULL)",
+            name="scope_course_consistency",
         ),
         CheckConstraint("state_version >= 1", name="positive_state_version"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    course_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    student_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    course_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
     created_by_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="RESTRICT"), index=True
     )
@@ -47,6 +54,17 @@ class Board(Base):
         ForeignKey("users.id", ondelete="RESTRICT"), index=True
     )
     title: Mapped[str] = mapped_column(String(200), index=True)
+    scope: Mapped[BoardScope] = mapped_column(
+        Enum(
+            BoardScope,
+            name="board_scope",
+            native_enum=False,
+            create_constraint=True,
+        ),
+        default=BoardScope.SHARED,
+        server_default=BoardScope.SHARED.name,
+        index=True,
+    )
     status: Mapped[BoardStatus] = mapped_column(
         Enum(
             BoardStatus,

@@ -82,16 +82,21 @@ class BoardRealtimeHub:
                         self._rooms.pop(board_id, None)
 
     async def broadcast_presence(self, board_id: uuid.UUID) -> None:
-        async with self._lock:
-            participants = [
-                asdict(participant)
-                for _websocket, participant in self._rooms.get(board_id, {}).values()
-            ]
-        participants.sort(key=lambda item: (item["full_name"], item["connection_id"]))
+        participants = await self.participants(board_id)
         await self.broadcast(
             board_id,
             {"type": "presence", "participants": participants},
         )
+
+    async def participants(self, board_id: uuid.UUID) -> list[dict[str, str]]:
+        async with self._lock:
+            participants_by_user = {
+                participant.user_id: asdict(participant)
+                for _websocket, participant in self._rooms.get(board_id, {}).values()
+            }
+        participants = list(participants_by_user.values())
+        participants.sort(key=lambda item: (item["full_name"], item["connection_id"]))
+        return participants
 
 
 board_realtime_hub = BoardRealtimeHub()

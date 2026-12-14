@@ -11,7 +11,13 @@ from app.core.exceptions import (
     ResourceNotFoundError,
 )
 from app.models.academic import EnrollmentStatus
-from app.models.boards import Board, BoardRevision, BoardStatus, BoardStudent
+from app.models.boards import (
+    Board,
+    BoardRevision,
+    BoardScope,
+    BoardStatus,
+    BoardStudent,
+)
 from app.models.user import User, UserRole
 from app.repositories.academic import AcademicRepository
 from app.repositories.boards import BoardRepository
@@ -60,6 +66,50 @@ class BoardService:
             actor,
         )
 
+    async def create_personal(
+        self,
+        payload: BoardCreate,
+        actor: User,
+    ) -> BoardDetails:
+        if actor.role is not UserRole.STUDENT:
+            raise PermissionDeniedError("Only students can create personal boards")
+        title = payload.title.strip()
+        if not title:
+            raise DomainValidationError("Board title cannot be empty")
+        self._validate_state_size(payload.initial_state)
+        board = Board(
+            course_id=None,
+            student_id=actor.id,
+            created_by_id=actor.id,
+            updated_by_id=actor.id,
+            title=title,
+            scope=BoardScope.PERSONAL,
+            state=payload.initial_state,
+            state_version=1,
+        )
+        self.db.add(board)
+        await self.db.flush()
+        self.db.add(BoardStudent(board_id=board.id, student_id=actor.id))
+        self.db.add(
+            BoardRevision(
+                board_id=board.id,
+                version=1,
+                state=payload.initial_state,
+                saved_by_id=actor.id,
+            )
+        )
+        add_audit_log(
+            self.db,
+            actor_user_id=actor.id,
+            action="board.personal_created",
+            target_type="board",
+            target_id=str(board.id),
+        )
+        await self.db.flush()
+        await self.db.refresh(board)
+        await self.db.commit()
+        return self._details(board, [actor.id])
+
     async def create_for_students(
         self,
         course_id: uuid.UUID,
@@ -86,6 +136,7 @@ class BoardService:
             created_by_id=actor.id,
             updated_by_id=actor.id,
             title=title,
+            scope=BoardScope.SHARED,
             state=payload.initial_state,
             state_version=1,
         )
@@ -158,6 +209,7 @@ class BoardService:
 
     async def update(self, board_id: uuid.UUID, payload: BoardUpdate, actor: User) -> BoardDetails:
         board = await self._get_active_board(board_id, actor, for_update=True)
+        await self._require_board_management(board, actor)
         title = payload.title.strip()
         if not title:
             raise DomainValidationError("Board title cannot be empty")
@@ -285,6 +337,7 @@ class BoardService:
     async def archive(self, board_id: uuid.UUID, actor: User) -> None:
         board = await self._get_board(board_id, for_update=True)
         await self._require_board_access(board, actor)
+        await self._require_board_management(board, actor)
         if board.status is BoardStatus.ARCHIVED:
             await self.db.rollback()
             return
@@ -302,6 +355,7 @@ class BoardService:
     async def restore(self, board_id: uuid.UUID, actor: User) -> BoardDetails:
         board = await self._get_board(board_id, for_update=True)
         await self._require_board_access(board, actor)
+        await self._require_board_management(board, actor)
         if board.status is BoardStatus.ACTIVE:
             await self.db.rollback()
             return self._details(board, await self.repo.list_student_ids(board.id))
@@ -321,20 +375,19 @@ class BoardService:
 
     async def delete_permanently(self, board_id: uuid.UUID, actor: User) -> None:
         board = await self._get_board(board_id, for_update=True)
-        course = await self.academic_repo.get_course(board.course_id)
-        if not course:
-            raise ResourceNotFoundError("Course not found")
-        if actor.role is not UserRole.ADMIN and not (
-            actor.role is UserRole.TEACHER and course.teacher_id == actor.id
-        ):
-            raise PermissionDeniedError("Only the course teacher can delete this board")
+        await self._require_board_access(board, actor)
+        await self._require_board_management(board, actor)
         add_audit_log(
             self.db,
             actor_user_id=actor.id,
             action="board.deleted",
             target_type="board",
             target_id=str(board.id),
-            details={"course_id": str(board.course_id), "title": board.title},
+            details={
+                "course_id": str(board.course_id) if board.course_id else None,
+                "scope": board.scope.value,
+                "title": board.title,
+            },
         )
         await self.db.delete(board)
         await self.db.commit()
@@ -349,6 +402,14 @@ class BoardService:
         return board
 
     async def _require_board_access(self, board: Board, actor: User) -> None:
+        if board.scope is BoardScope.PERSONAL:
+            if actor.role is UserRole.ADMIN or (
+                actor.role is UserRole.STUDENT and board.student_id == actor.id
+            ):
+                return
+            raise PermissionDeniedError("You do not have access to this personal board")
+        if board.course_id is None:
+            raise ResourceNotFoundError("Course not found")
         course = await self.academic_repo.get_course(board.course_id)
         if not course:
             raise ResourceNotFoundError("Course not found")
@@ -364,13 +425,33 @@ class BoardService:
                 return
         raise PermissionDeniedError("You do not have access to this board")
 
+    async def _require_board_management(self, board: Board, actor: User) -> None:
+        if actor.role is UserRole.ADMIN:
+            return
+        if board.scope is BoardScope.PERSONAL:
+            if actor.role is UserRole.STUDENT and board.student_id == actor.id:
+                return
+            raise PermissionDeniedError("Only the owner can manage this personal board")
+        if board.course_id is None:
+            raise ResourceNotFoundError("Course not found")
+        course = await self.academic_repo.get_course(board.course_id)
+        if course and actor.role is UserRole.TEACHER and course.teacher_id == actor.id:
+            return
+        raise PermissionDeniedError("Only the course teacher can manage this board")
+
     async def _reads(self, boards: list[Board]) -> list[BoardRead]:
         student_ids = await self.repo.list_student_ids_for_boards(
             [board.id for board in boards]
         )
+        course_titles = await self.repo.course_titles(
+            {board.course_id for board in boards if board.course_id is not None}
+        )
         return [
             BoardRead.model_validate(board).model_copy(
-                update={"student_ids": student_ids.get(board.id, [board.student_id])}
+                update={
+                    "student_ids": student_ids.get(board.id, [board.student_id]),
+                    "course_title": course_titles.get(board.course_id),
+                }
             )
             for board in boards
         ]

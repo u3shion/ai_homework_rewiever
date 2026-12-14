@@ -4,7 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.academic import Course, CourseEnrollment, EnrollmentStatus
-from app.models.boards import Board, BoardRevision, BoardStatus, BoardStudent
+from app.models.boards import (
+    Board,
+    BoardRevision,
+    BoardScope,
+    BoardStatus,
+    BoardStudent,
+)
 from app.models.user import User, UserRole
 
 
@@ -30,6 +36,7 @@ class BoardRepository:
             .join(BoardStudent, BoardStudent.board_id == Board.id)
             .where(
                 Board.course_id == course_id,
+                Board.scope == BoardScope.SHARED,
                 BoardStudent.student_id == student_id,
             )
         )
@@ -46,30 +53,53 @@ class BoardRepository:
         student_id: uuid.UUID | None,
         include_archived: bool,
     ) -> list[Board]:
-        if course_id is None and student_id is None:
-            return []
-
-        query = select(Board).join(Course, Course.id == Board.course_id)
-        if actor.role is UserRole.TEACHER:
-            query = query.where(Course.teacher_id == actor.id)
-        elif actor.role is UserRole.STUDENT:
-            query = (
-                query.join(BoardStudent, BoardStudent.board_id == Board.id)
+        if actor.role is UserRole.STUDENT:
+            personal_query = select(Board).where(
+                Board.scope == BoardScope.PERSONAL,
+                Board.student_id == actor.id,
+            )
+            shared_query = (
+                select(Board)
+                .join(Course, Course.id == Board.course_id)
+                .join(BoardStudent, BoardStudent.board_id == Board.id)
                 .join(
                     CourseEnrollment,
                     (CourseEnrollment.course_id == Board.course_id)
                     & (CourseEnrollment.student_id == BoardStudent.student_id),
                 )
                 .where(
+                    Board.scope == BoardScope.SHARED,
                     BoardStudent.student_id == actor.id,
                     CourseEnrollment.status != EnrollmentStatus.REMOVED,
                 )
             )
+            if course_id is not None:
+                personal_query = personal_query.where(Board.id.is_(None))
+                shared_query = shared_query.where(Board.course_id == course_id)
+            if student_id is not None and student_id != actor.id:
+                personal_query = personal_query.where(Board.id.is_(None))
+                shared_query = shared_query.where(Board.id.is_(None))
+            if not include_archived:
+                personal_query = personal_query.where(Board.status == BoardStatus.ACTIVE)
+                shared_query = shared_query.where(Board.status == BoardStatus.ACTIVE)
+            personal = list(await self.db.scalars(personal_query))
+            shared = list(await self.db.scalars(shared_query))
+            return sorted(
+                {board.id: board for board in [*personal, *shared]}.values(),
+                key=lambda board: board.updated_at,
+                reverse=True,
+            )
+
+        query = select(Board)
+        if actor.role is UserRole.TEACHER:
+            query = query.join(Course, Course.id == Board.course_id).where(
+                Board.scope == BoardScope.SHARED,
+                Course.teacher_id == actor.id,
+            )
         if course_id is not None:
             query = query.where(Board.course_id == course_id)
         if student_id is not None:
-            if actor.role is not UserRole.STUDENT:
-                query = query.join(BoardStudent, BoardStudent.board_id == Board.id)
+            query = query.join(BoardStudent, BoardStudent.board_id == Board.id)
             query = query.where(BoardStudent.student_id == student_id)
         if not include_archived:
             query = query.where(Board.status == BoardStatus.ACTIVE)
@@ -100,6 +130,18 @@ class BoardRepository:
         for board_id, student_id in rows:
             result[board_id].append(student_id)
         return result
+
+    async def course_titles(
+        self, course_ids: set[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        if not course_ids:
+            return {}
+        rows = (
+            await self.db.execute(
+                select(Course.id, Course.title).where(Course.id.in_(course_ids))
+            )
+        ).all()
+        return {course_id: title for course_id, title in rows}
 
     async def has_student_access(self, board_id: uuid.UUID, student_id: uuid.UUID) -> bool:
         return (

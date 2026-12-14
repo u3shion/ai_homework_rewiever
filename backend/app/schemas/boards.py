@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.models.boards import BoardStatus
+from app.models.boards import BoardScope, BoardStatus
 
 
 class BoardCreate(BaseModel):
@@ -40,12 +40,14 @@ class BoardRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
-    course_id: uuid.UUID
+    course_id: uuid.UUID | None
+    course_title: str | None = None
     student_id: uuid.UUID
     student_ids: list[uuid.UUID] = Field(default_factory=list)
     created_by_id: uuid.UUID
     updated_by_id: uuid.UUID
     title: str
+    scope: BoardScope
     status: BoardStatus
     state_version: int
     created_at: datetime

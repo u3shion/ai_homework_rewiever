@@ -1,4 +1,5 @@
 import uuid
+from unittest.mock import AsyncMock
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,9 +7,83 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.academic import CourseEnrollment
 from app.models.boards import Board
 from app.models.user import UserRole
+from app.realtime.boards import BoardParticipant, BoardRealtimeHub
 from app.services.boards import BoardService
 from tests.factories import create_user
 from tests.test_assignments import login, logout, prepare_course
+
+
+async def test_board_presence_counts_unique_users() -> None:
+    hub = BoardRealtimeHub()
+    board_id = uuid.uuid4()
+    student_id = str(uuid.uuid4())
+    teacher_id = str(uuid.uuid4())
+    first_student_socket = AsyncMock()
+    second_student_socket = AsyncMock()
+    teacher_socket = AsyncMock()
+
+    await hub.connect(
+        board_id,
+        first_student_socket,
+        BoardParticipant("student-tab-1", student_id, "Михаил Соколов", "student"),
+    )
+    await hub.connect(
+        board_id,
+        second_student_socket,
+        BoardParticipant("student-tab-2", student_id, "Михаил Соколов", "student"),
+    )
+    await hub.connect(
+        board_id,
+        teacher_socket,
+        BoardParticipant("teacher-tab", teacher_id, "Анна Смирнова", "teacher"),
+    )
+
+    participants = await hub.participants(board_id)
+    assert {participant["user_id"] for participant in participants} == {
+        student_id,
+        teacher_id,
+    }
+    assert len(participants) == 2
+
+    await hub.disconnect(board_id, "student-tab-1")
+    assert len(await hub.participants(board_id)) == 2
+
+
+async def test_student_can_manage_personal_board_without_course(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    teacher, student, _topic, _course = await prepare_course(client, db)
+    await logout(client)
+    await login(client, student.email)
+
+    created = await client.post(
+        "/api/v1/boards/personal",
+        json={
+            "title": "Мои заметки",
+            "initial_state": {"type": "excalidraw", "elements": []},
+        },
+    )
+    assert created.status_code == 201, created.text
+    board = created.json()
+    assert board["scope"] == "personal"
+    assert board["course_id"] is None
+    assert board["student_id"] == str(student.id)
+
+    listed = await client.get(
+        "/api/v1/boards", params={"include_archived": True}
+    )
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()] == [board["id"]]
+
+    archived = await client.delete(f"/api/v1/boards/{board['id']}")
+    assert archived.status_code == 204, archived.text
+    restored = await client.post(f"/api/v1/boards/{board['id']}/restore")
+    assert restored.status_code == 200, restored.text
+
+    await logout(client)
+    await login(client, teacher.email)
+    forbidden = await client.get(f"/api/v1/boards/{board['id']}")
+    assert forbidden.status_code == 403, forbidden.text
 
 
 async def test_shared_board_is_available_to_each_selected_student(

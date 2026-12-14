@@ -15,6 +15,7 @@ from app.db.session import AsyncSessionFactory
 from app.realtime.boards import BoardParticipant, board_realtime_hub
 from app.schemas.boards import (
     BoardCollectionCreate,
+    BoardCreate,
     BoardDetails,
     BoardRead,
     BoardRevisionRead,
@@ -39,6 +40,19 @@ async def create_board(
     db: DbSession,
 ) -> BoardDetails:
     return await BoardService(db).create_collection(payload, actor)
+
+
+@router.post(
+    "/personal",
+    response_model=BoardDetails,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_personal_board(
+    payload: BoardCreate,
+    actor: CurrentUser,
+    db: DbSession,
+) -> BoardDetails:
+    return await BoardService(db).create_personal(payload, actor)
 
 
 @router.get("", response_model=list[BoardRead])
@@ -91,6 +105,7 @@ async def live_board(websocket: WebSocket, board_id: uuid.UUID) -> None:
                 "type": "ready",
                 "connection_id": participant.connection_id,
                 "board": board.model_dump(mode="json"),
+                "participants": await board_realtime_hub.participants(board_id),
             }
         )
 
@@ -99,7 +114,14 @@ async def live_board(websocket: WebSocket, board_id: uuid.UUID) -> None:
                 message: dict[str, Any] = await websocket.receive_json()
                 message_type = message.get("type")
                 if message_type == "ping":
-                    await websocket.send_json({"type": "pong"})
+                    await websocket.send_json(
+                        {
+                            "type": "presence",
+                            "participants": await board_realtime_hub.participants(
+                                board_id
+                            ),
+                        }
+                    )
                     continue
                 if message_type == "cursor":
                     await board_realtime_hub.broadcast(
