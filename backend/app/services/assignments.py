@@ -31,6 +31,7 @@ from app.schemas.assignments import (
     AssignmentItemCreate,
     AssignmentItemRead,
     AssignmentItemUpdate,
+    AssignmentListItem,
     AssignmentPublishRequest,
     AssignmentRead,
     AssignmentRecipientRead,
@@ -91,8 +92,15 @@ class AssignmentService:
         await self.db.commit()
         return assignment
 
-    async def list_for_user(self, actor: User) -> list[Assignment]:
-        return await self.repo.list_assignments_for_user(actor)
+    async def list_for_user(self, actor: User) -> list[AssignmentListItem]:
+        assignments = await self.repo.list_assignments_for_user(actor)
+        return [
+            AssignmentListItem(
+                **AssignmentRead.model_validate(assignment).model_dump(),
+                course_title=course_title,
+            )
+            for assignment, course_title in assignments
+        ]
 
     async def get_details(self, assignment_id: uuid.UUID, actor: User) -> AssignmentDetails:
         assignment = await self.access.require_view_assignment(assignment_id, actor)

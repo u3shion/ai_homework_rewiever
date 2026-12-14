@@ -68,6 +68,10 @@ class AssignmentRead(BaseModel):
     updated_at: datetime
 
 
+class AssignmentListItem(AssignmentRead):
+    course_title: str
+
+
 class AssignmentItemCreate(BaseModel):
     item_type: AssignmentItemType
     title: str = Field(min_length=1, max_length=250)

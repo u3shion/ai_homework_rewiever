@@ -10,6 +10,7 @@ from app.schemas.assignments import (
     AssignmentItemAuthorRead,
     AssignmentItemCreate,
     AssignmentItemUpdate,
+    AssignmentListItem,
     AssignmentPublishRequest,
     AssignmentRead,
     AssignmentUpdate,
@@ -32,8 +33,8 @@ async def create_assignment(
     return await AssignmentService(db).create(payload, actor)
 
 
-@router.get("", response_model=list[AssignmentRead])
-async def list_assignments(actor: CurrentUser, db: DbSession) -> list[AssignmentRead]:
+@router.get("", response_model=list[AssignmentListItem])
+async def list_assignments(actor: CurrentUser, db: DbSession) -> list[AssignmentListItem]:
     return await AssignmentService(db).list_for_user(actor)
 
 

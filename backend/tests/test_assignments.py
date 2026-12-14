@@ -119,6 +119,27 @@ async def create_published_assignment(
     return assignment, item, criterion
 
 
+async def test_assignment_list_includes_course_title(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    _, student, topic, course = await prepare_course(client, db)
+    assignment, _, _ = await create_published_assignment(
+        client, course_id=str(course["id"]), topic_id=str(topic["id"])
+    )
+
+    teacher_list = await client.get("/api/v1/assignments")
+    assert teacher_list.status_code == 200, teacher_list.text
+    teacher_item = next(item for item in teacher_list.json() if item["id"] == assignment["id"])
+    assert teacher_item["course_title"] == course["title"]
+
+    await logout(client)
+    await login(client, student.email)
+    student_list = await client.get("/api/v1/assignments")
+    assert student_list.status_code == 200, student_list.text
+    student_item = next(item for item in student_list.json() if item["id"] == assignment["id"])
+    assert student_item["course_title"] == course["title"]
+
+
 async def submit_text_answer(
     client: AsyncClient, assignment_id: str, item_id: str, text: str
 ) -> dict[str, object]:
@@ -375,7 +396,7 @@ async def test_ai_review_draft_is_applied_to_manual_review(
     assert len(applied_again.json()["comments"]) == 1
 
 
-async def test_changes_requested_creates_versioned_second_attempt(
+async def test_changes_requested_reopens_same_submission(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     teacher, student, topic, course = await prepare_course(client, db)
@@ -399,14 +420,23 @@ async def test_changes_requested_creates_versioned_second_attempt(
 
     await logout(client)
     await login(client, student.email)
-    second = await client.post(f"/api/v1/assignments/{assignment['id']}/submissions")
-    assert second.status_code == 201, second.text
-    assert second.json()["attempt_number"] == 2
-    attempts = await client.get(f"/api/v1/assignments/{assignment['id']}/my-submissions")
-    assert attempts.status_code == 200
-    assert [attempt["status"] for attempt in attempts.json()] == [
-        "superseded",
-        "draft",
+    reopened = await client.get(f"/api/v1/submissions/{first['id']}")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["status"] == "draft"
+
+    updated = await client.put(
+        f"/api/v1/submissions/{first['id']}/answers/{item['id']}",
+        json={"content": {"text": "Corrected solution"}},
+    )
+    assert updated.status_code == 200, updated.text
+    resubmitted = await client.post(f"/api/v1/submissions/{first['id']}/submit")
+    assert resubmitted.status_code == 200, resubmitted.text
+    assert resubmitted.json()["id"] == first["id"]
+
+    works = await client.get(f"/api/v1/assignments/{assignment['id']}/my-submissions")
+    assert works.status_code == 200
+    assert [(work["id"], work["status"]) for work in works.json()] == [
+        (first["id"], "submitted"),
     ]
 
 

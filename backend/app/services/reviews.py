@@ -188,13 +188,14 @@ class ReviewService:
     async def request_changes(self, review_id: uuid.UUID, actor: User) -> Review:
         review, submission, assignment = await self.access.require_manage_review(review_id, actor)
         self._require_editable(review)
-        attempts = await self.repo.count_attempts(assignment.id, submission.student_id)
-        if attempts >= assignment.max_attempts:
-            raise ConflictError("No attempts remain for requested changes")
+        if submission.status is not SubmissionStatus.SUBMITTED:
+            raise ConflictError("Only submitted work can be returned for changes")
         recipient = await self.repo.get_recipient(assignment.id, submission.student_id)
         if not recipient:
             raise ResourceNotFoundError("Assignment recipient not found")
         review.status = ReviewStatus.CHANGES_REQUESTED
+        submission.status = SubmissionStatus.DRAFT
+        submission.submitted_at = None
         recipient.status = RecipientStatus.CHANGES_REQUESTED
         recipient.last_activity_at = datetime.now(UTC)
         add_audit_log(
@@ -212,6 +213,8 @@ class ReviewService:
     async def publish(self, review_id: uuid.UUID, actor: User) -> Review:
         review, submission, assignment = await self.access.require_manage_review(review_id, actor)
         self._require_editable(review)
+        if submission.status is not SubmissionStatus.SUBMITTED:
+            raise ConflictError("Only submitted work can be graded")
         criteria = await self.repo.list_criteria(assignment.id)
         scores = await self.repo.list_scores(review.id)
         scored_ids = {score.criterion_id for score in scores}

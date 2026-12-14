@@ -54,19 +54,13 @@ class SubmissionService:
             raise ConflictError("The current attempt is already awaiting review")
         if recipient.status is RecipientStatus.GRADED:
             raise ConflictError("This assignment has already been graded")
-        if await self.repo.get_draft_submission(assignment.id, actor.id):
-            raise ConflictError("A draft submission already exists")
-        attempts = await self.repo.count_attempts(assignment.id, actor.id)
-        if attempts >= assignment.max_attempts:
-            raise ConflictError("Maximum number of attempts reached")
         previous = await self.repo.list_student_submissions(assignment.id, actor.id)
-        for item in previous:
-            if item.status is SubmissionStatus.SUBMITTED:
-                item.status = SubmissionStatus.SUPERSEDED
+        if previous:
+            raise ConflictError("A submission for this assignment already exists")
         submission = Submission(
             assignment_id=assignment.id,
             student_id=actor.id,
-            attempt_number=attempts + 1,
+            attempt_number=1,
             status=SubmissionStatus.DRAFT,
         )
         self.db.add(submission)
@@ -79,7 +73,7 @@ class SubmissionService:
             action="submission.created",
             target_type="submission",
             target_id=str(submission.id),
-            details={"assignment_id": str(assignment.id), "attempt": submission.attempt_number},
+            details={"assignment_id": str(assignment.id)},
         )
         await self.db.commit()
         return submission
@@ -273,7 +267,7 @@ class SubmissionService:
         if actor.role is not UserRole.STUDENT or submission.student_id != actor.id:
             raise PermissionDeniedError("Only the submission owner can change it")
         if submission.status is not SubmissionStatus.DRAFT:
-            raise ConflictError("A submitted attempt is immutable")
+            raise ConflictError("A submitted work is immutable")
 
     @staticmethod
     def _validate_answer(item: AssignmentItem, content: dict[str, Any]) -> None:

@@ -39,19 +39,19 @@ class AssignmentRepository:
             )
         )
 
-    async def list_assignments_for_user(self, user: User) -> list[Assignment]:
-        query = select(Assignment)
+    async def list_assignments_for_user(self, user: User) -> list[tuple[Assignment, str]]:
+        query = select(Assignment, Course.title).join(
+            Course, Course.id == Assignment.course_id
+        )
         if user.role is UserRole.TEACHER:
-            query = query.join(Course, Course.id == Assignment.course_id).where(
-                Course.teacher_id == user.id
-            )
+            query = query.where(Course.teacher_id == user.id)
         elif user.role is UserRole.STUDENT:
             query = query.join(
                 AssignmentRecipient,
                 AssignmentRecipient.assignment_id == Assignment.id,
             ).where(AssignmentRecipient.student_id == user.id)
-        result = await self.db.scalars(query.order_by(Assignment.created_at.desc()))
-        return list(result.unique())
+        rows = (await self.db.execute(query.order_by(Assignment.created_at.desc()))).unique().all()
+        return [(assignment, course_title) for assignment, course_title in rows]
 
     async def list_items(self, assignment_id: uuid.UUID) -> list[AssignmentItem]:
         result = await self.db.scalars(
