@@ -5,6 +5,37 @@ from app.models.user import UserRole
 from tests.factories import create_user
 
 
+async def test_teacher_and_student_can_register(client: AsyncClient) -> None:
+    for role in ("teacher", "student"):
+        response = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": f"new-{role}@example.com",
+                "full_name": f"New {role.title()}",
+                "password": "VerySecure123!",
+                "role": role,
+            },
+        )
+        assert response.status_code == 201, response.text
+        assert response.json()["user"]["role"] == role
+        assert "edulens_session" in response.cookies
+        assert (await client.get("/api/v1/auth/me")).status_code == 200
+        await client.post("/api/v1/auth/logout")
+
+
+async def test_public_registration_rejects_admin_role(client: AsyncClient) -> None:
+    response = await client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "new-admin@example.com",
+            "full_name": "New Admin",
+            "password": "VerySecure123!",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 422
+
+
 async def test_login_me_and_logout(client: AsyncClient, db: AsyncSession) -> None:
     await create_user(
         db,

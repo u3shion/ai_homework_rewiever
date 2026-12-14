@@ -2,7 +2,11 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.api.deps import CurrentAuth, DbSession
 from app.core.config import settings
-from app.core.exceptions import InvalidCredentialsError, InvalidResetTokenError
+from app.core.exceptions import (
+    EmailAlreadyExistsError,
+    InvalidCredentialsError,
+    InvalidResetTokenError,
+)
 from app.schemas.auth import (
     ChangePasswordRequest,
     LoginRequest,
@@ -10,8 +14,10 @@ from app.schemas.auth import (
     PasswordResetConfirm,
     PasswordResetRequest,
     PasswordResetRequested,
+    RegistrationRequest,
     SessionRead,
 )
+from app.schemas.user import UserCreate
 from app.services.identity import IdentityService
 
 router = APIRouter()
@@ -53,6 +59,34 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
+        ) from exc
+    raw_token = await service.create_session(user, request.headers.get("user-agent"))
+    set_session_cookie(response, raw_token)
+    return SessionRead(user=user)
+
+
+@router.post("/register", response_model=SessionRead, status_code=status.HTTP_201_CREATED)
+async def register(
+    payload: RegistrationRequest,
+    request: Request,
+    response: Response,
+    db: DbSession,
+) -> SessionRead:
+    service = IdentityService(db)
+    try:
+        user = await service.create_user(
+            UserCreate(
+                email=payload.email,
+                full_name=payload.full_name,
+                password=payload.password,
+                role=payload.role,
+            ),
+            actor_user_id=None,
+        )
+    except EmailAlreadyExistsError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Email is already registered",
         ) from exc
     raw_token = await service.create_session(user, request.headers.get("user-agent"))
     set_session_cookie(response, raw_token)
