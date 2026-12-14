@@ -70,7 +70,7 @@ export function LessonsPage() {
           <div className="section-heading lessons-schedule-heading" ref={historyAnchorRef}>
             <span className="eyebrow">Расписание</span>
             <div className="lessons-schedule-heading__actions">
-              {history.length ? <button type="button" className="button button--ghost lessons-history-toggle" aria-expanded={historyExpanded} onClick={toggleHistory}>{historyExpanded ? "Скрыть прошедшие ↑" : `Прошедшие (${history.length}) ↑`}</button> : null}
+              {history.length ? <button type="button" className="button button--ghost lessons-history-toggle" aria-expanded={historyExpanded} onClick={toggleHistory}>{historyExpanded ? "Скрыть прошедшие ↓" : `Прошедшие (${history.length}) ↑`}</button> : null}
               <span className="counter">{upcoming.length}</span>
             </div>
           </div>

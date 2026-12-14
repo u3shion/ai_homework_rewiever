@@ -10,6 +10,8 @@
 .lessons-page > .page-header { min-height: 64px; }
 .lessons-page > .section-block { margin-top: 18px; }
 .lessons-page--history-expanded { padding-bottom: 220px; }
+.lessons-page:not(.lessons-page--history-expanded) > .section-block > .card__body { padding-top: 8px; }
+.lessons-page:not(.lessons-page--history-expanded) .lessons-schedule-heading { padding-top: 0; }
 .course-card { display: grid; min-height: 235px; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 18px; background: var(--surface); box-shadow: var(--shadow-sm); transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
 .course-card:hover { border-color: color-mix(in srgb, var(--primary) 36%, var(--line)); box-shadow: var(--shadow-md); transform: translateY(-2px); }
 .course-card__header, .course-card__footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -244,10 +246,13 @@
 .lesson-row__title { display: flex; min-width: 0; align-items: center; gap: 12px; }
 .lesson-row__title > div:last-child { display: grid; min-width: 0; gap: 3px; }
 .lesson-row__title p { overflow: hidden; max-width: 620px; font-size: .8rem; text-overflow: ellipsis; white-space: nowrap; }
-.lessons-schedule-heading { margin-bottom: 4px; }
-.lessons-schedule-heading__actions { display: flex; align-items: center; gap: 10px; }
+.lessons-schedule-heading { margin-bottom: 4px; padding-top: 10px; }
+.section-heading > .lessons-schedule-heading__actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.lessons-schedule-heading .counter { width: fit-content; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 7px; }
 .lessons-history-toggle { min-height: 34px; padding: 6px 9px; color: var(--primary); font-size: .78rem; }
-.lessons-history-section { margin-bottom: 22px; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+.lessons-history-section { margin-bottom: 0; padding-bottom: 0; }
+.lessons-history-section .timeline-list { margin-top: 10px; }
+.lessons-history-section .lesson-row:last-child .lesson-row__line::before { height: calc(100% + 22px); }
 .lessons-upcoming-section { padding-top: 0; }
 .assignment-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .assignment-status-heading { align-items: center; }
